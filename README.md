@@ -126,6 +126,15 @@ The filter syntax is designed to mirror Markdown syntax. You can select...
 (Tables selection differs from other selections in that you can actually select only certain headers and rows, such that
 the resulting element is of a different shape than the original. See the example below, or the wiki for more detail.)
 
+To match sections by heading level, use `#{2}` for exactly level 2 or
+`#{2,4}` for levels 2 through 4. Either bound can be omitted: `#{2,}`
+matches levels 2 through 6 and `#{,2}` matches levels 1 and 2. You can
+still match the title, for example `mdq '#{2} Installation' README.md`.
+
+The level is tested against the heading of each selected section. A
+matched section includes its children, so this does not remove deeper
+headings from the selected section.
+
 In any of the above, the text may be:
 
 - an `unquoted string` that starts with a letter; this is case-insensitive
