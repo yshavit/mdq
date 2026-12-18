@@ -1,4 +1,3 @@
-use clap::Parser;
 use mdq::run::{CliOptions, Error, OsFacade};
 use std::io;
 use std::io::{stdin, stdout, Read};
@@ -28,7 +27,7 @@ impl OsFacade for RealOs {
 }
 
 fn main() -> ExitCode {
-    let cli = CliOptions::parse();
+    let cli = CliOptions::parse_cli();
 
     if !cli.extra_validation() {
         return ExitCode::FAILURE;

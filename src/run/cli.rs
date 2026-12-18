@@ -1,8 +1,9 @@
 use crate::output;
 use crate::output::{LinkTransform, ReferencePlacement};
 use clap::error::ErrorKind;
-use clap::{CommandFactory, Parser, ValueEnum};
+use clap::{CommandFactory, FromArgMatches, Parser, ValueEnum};
 use derive_builder::Builder;
+use std::ffi::OsString;
 use std::fmt::{Display, Formatter};
 
 macro_rules! create_options_structs {
@@ -53,13 +54,12 @@ macro_rules! create_options_structs {
             #[arg(
                 short = ' ',
                 hide = true,
-                group = "selectors_group",
                 value_name = "selectors starting with list"
             )]
             pub(crate) list_selector: Option<String>,
 
             $(#[$selectors_meta])*
-            #[arg(group = "selectors_group", value_name = "selectors")]
+            #[arg(value_name = "selectors")]
             pub(crate) selectors: Option<String>,
 
             $(#[$md_file_paths_meta])*
@@ -233,6 +233,37 @@ impl RunOptions {
 }
 
 impl CliOptions {
+    pub fn parse_cli() -> Self {
+        Self::try_parse_cli_from(std::env::args_os()).unwrap_or_else(|error| error.exit())
+    }
+
+    pub fn try_parse_cli_from<I, T>(args: I) -> Result<Self, clap::Error>
+    where
+        I: IntoIterator<Item = T>,
+        T: Into<OsString> + Clone,
+    {
+        let mut matches = Self::command().try_get_matches_from(args)?;
+        let list_index = matches.index_of("list_selector");
+        let positional_index = matches.index_of("selectors");
+        if let (Some(list), Some(positional)) = (list_index, positional_index) {
+            if positional < list {
+                return Err(Self::command().error(
+                    ErrorKind::ArgumentConflict,
+                    "the argument '[selectors]' cannot be used with '-  <selectors starting with list>'",
+                ));
+            }
+        }
+        let mut cli = Self::from_arg_matches_mut(&mut matches)?;
+        // The hidden list-selector option already supplied the selector. Clap
+        // still put the first positional argument in the ordinary selector slot.
+        if cli.list_selector.is_some() {
+            if let Some(path) = cli.selectors.take() {
+                cli.markdown_file_paths.insert(0, path);
+            }
+        }
+        Ok(cli)
+    }
+
     pub fn extra_validation(&self) -> bool {
         match self.output {
             OutputFormat::Json => {
@@ -329,7 +360,7 @@ mod tests {
     use crate::run::cli::CliOptions;
     use crate::run::RunOptions;
     use crate::util::utils_for_test::*;
-    use clap::{Error, Parser};
+    use clap::Error;
 
     #[test]
     fn verify_cli() {
@@ -339,7 +370,7 @@ mod tests {
 
     #[test]
     fn no_args() {
-        let result = CliOptions::try_parse_from(["mdq"]);
+        let result = CliOptions::try_parse_cli_from(["mdq"]);
         unwrap!(result, Ok(cli));
         assert!(cli.markdown_file_paths.is_empty());
         let run_opts: RunOptions = cli.into();
@@ -348,7 +379,7 @@ mod tests {
 
     #[test]
     fn no_args_equals_default() {
-        let result = CliOptions::try_parse_from(["mdq"]);
+        let result = CliOptions::try_parse_cli_from(["mdq"]);
         unwrap!(result, Ok(cli));
         let default_run_options = RunOptions::default();
         let from_cli: RunOptions = cli.into();
@@ -357,7 +388,7 @@ mod tests {
 
     #[test]
     fn standard_selectors() {
-        let result = CliOptions::try_parse_from(["mdq", "# hello"]);
+        let result = CliOptions::try_parse_cli_from(["mdq", "# hello"]);
         unwrap!(result, Ok(cli));
         assert!(cli.markdown_file_paths.is_empty());
         let run_opts: RunOptions = cli.into();
@@ -366,7 +397,7 @@ mod tests {
 
     #[test]
     fn selector_and_file() {
-        let result = CliOptions::try_parse_from(["mdq", "# hello", "file.txt"]);
+        let result = CliOptions::try_parse_cli_from(["mdq", "# hello", "file.txt"]);
         unwrap!(result, Ok(cli));
         assert_eq!(cli.markdown_file_paths, ["file.txt"]);
         let run_opts: RunOptions = cli.into();
@@ -375,15 +406,34 @@ mod tests {
 
     #[test]
     fn start_with_list_selectors() {
-        let result = CliOptions::try_parse_from(["mdq", "- world"]);
+        let result = CliOptions::try_parse_cli_from(["mdq", "- world"]);
         unwrap!(result, Ok(cli));
         let run_opts: RunOptions = cli.into();
         assert_eq!(run_opts.selectors, "- world");
     }
 
     #[test]
+    fn list_selector_with_file_paths() {
+        let cli = CliOptions::try_parse_cli_from(["mdq", "- [ ]", "first.md", "-", "last.md"]);
+        unwrap!(cli, Ok(cli));
+        let run_opts: RunOptions = cli.into();
+        assert_eq!(run_opts.selectors, "- [ ]");
+        assert_eq!(run_opts.markdown_file_paths, ["first.md", "-", "last.md"]);
+    }
+
+    #[test]
+    fn list_selector_with_flags_and_file() {
+        let cli = CliOptions::try_parse_cli_from(["mdq", "- item", "--quiet", "file.md"]);
+        unwrap!(cli, Ok(cli));
+        let run_opts: RunOptions = cli.into();
+        assert_eq!(run_opts.selectors, "- item");
+        assert_eq!(run_opts.markdown_file_paths, ["file.md"]);
+        assert!(run_opts.quiet);
+    }
+
+    #[test]
     fn start_with_list_selectors_twice() {
-        let result = CliOptions::try_parse_from(["mdq", "- hello", "- world"]);
+        let result = CliOptions::try_parse_cli_from(["mdq", "- hello", "- world"]);
         check_err(
             &result,
             "the argument '-  <selectors starting with list>' cannot be used multiple times",
@@ -392,7 +442,7 @@ mod tests {
 
     #[test]
     fn both_list_and_std_selectors() {
-        let result = CliOptions::try_parse_from(["mdq", "# hello", "- world"]);
+        let result = CliOptions::try_parse_cli_from(["mdq", "# hello", "- world"]);
         check_err(
             &result,
             "the argument '[selectors]' cannot be used with '-  <selectors starting with list>'",
@@ -401,7 +451,7 @@ mod tests {
 
     #[test]
     fn both_br_and_no_br() {
-        let result = CliOptions::try_parse_from(["mdq", "--br", "--no-br"]);
+        let result = CliOptions::try_parse_cli_from(["mdq", "--br", "--no-br"]);
         check_err(&result, "the argument '--br' cannot be used with '--no-br'")
     }
 
