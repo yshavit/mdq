@@ -50,10 +50,11 @@ Options:
           Specifies the output format. Defaults to markdown
 
           Possible values:
-          - markdown: Output results as Markdown
-          - md:       Alias for markdown
-          - json:     Output results as JSON. Spans of inline elements (like within a single paragraph) will be rendered as a single string of Markdown, not as separate JSON elements
-          - plain:    Outputs just the plain text. This retrains the spacing between paragraphs and paragraph-like blocks (code blocks, block quotes, etc.) but removes all other formating, including inline formatting. Links are rendered as just their display text, and footnotes are removed entirely
+          - markdown:      Output results as Markdown
+          - md:            Alias for markdown
+          - markdown-body: Output Markdown without the heading of each selected section. Nested headings are kept
+          - json:          Output results as JSON. Spans of inline elements (like within a single paragraph) will be rendered as a single string of Markdown, not as separate JSON elements
+          - plain:         Outputs just the plain text. This retrains the spacing between paragraphs and paragraph-like blocks (code blocks, block quotes, etc.) but removes all other formating, including inline formatting. Links are rendered as just their display text, and footnotes are removed entirely
           
           [default: markdown]
 

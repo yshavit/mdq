@@ -145,3 +145,27 @@ Starts with H2.
 
 Hello, world.
 '''
+
+[expect."select a section without its outer heading"]
+cli_args = ["-o", "markdown-body", "# alpha"]
+output = '''
+My first section.
+
+## Sub-section
+
+Hello, world.
+'''
+
+[expect."selected section bodies are still separated"]
+cli_args = ["-o", "markdown-body", "#{1}"]
+output = '''
+My first section.
+
+## Sub-section
+
+Hello, world.
+
+   -----
+
+My second section.
+'''

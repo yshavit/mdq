@@ -97,14 +97,20 @@ pub enum ReferencePlacement {
     Doc,
 }
 
-pub(crate) fn write_md<'md, W>(options: MdWriterOptions, out: &mut Output<W>, ctx: &'md MdContext, nodes: &'md [MdElem])
-where
+pub(crate) fn write_md<'md, W>(
+    options: MdWriterOptions,
+    out: &mut Output<W>,
+    ctx: &'md MdContext,
+    nodes: &'md [MdElem],
+    omit_outer_section_headings: bool,
+) where
     W: SimpleWrite,
 {
     let mut writer_state = MdWriterState {
         ctx,
         opts: options,
         prev_was_thematic_break: false,
+        omit_outer_section_headings,
         inlines_writer: &mut MdInlinesWriter::new(ctx, options.inline_options, nodes),
     };
     let nodes_count = writer_state.write_md(out, nodes.iter(), true);
@@ -122,6 +128,7 @@ struct MdWriterState<'s, 'md> {
     ctx: &'md MdContext,
     opts: MdWriterOptions,
     prev_was_thematic_break: bool,
+    omit_outer_section_headings: bool,
     inlines_writer: &'s mut MdInlinesWriter<'md>,
 }
 
@@ -132,10 +139,14 @@ impl<'md> MdWriterState<'_, 'md> {
         W: SimpleWrite,
     {
         let mut count = 0;
-        let mut iter = nodes.into_iter().peekable();
+        // A heading-only selection has nothing to write in markdown-body mode.
+        let omit_heading = self.omit_outer_section_headings && add_break;
+        let mut iter = nodes
+            .filter(|node| !(omit_heading && matches!(node, MdElem::Section(Section { body, .. }) if body.is_empty())))
+            .peekable();
         while let Some(node) = iter.next() {
             count += 1;
-            self.write_one_md(out, node);
+            self.write_one_md(out, node, !omit_heading);
             if add_break {
                 self.write_link_refs_as_needed(out);
                 if iter.peek().is_some() {
@@ -148,13 +159,13 @@ impl<'md> MdWriterState<'_, 'md> {
 
     fn print_separator(&mut self, out: &mut Output<impl SimpleWrite>) {
         if self.opts.include_thematic_breaks {
-            self.write_one_md(out, &MdElem::ThematicBreak);
+            self.write_one_md(out, &MdElem::ThematicBreak, true);
         } else {
             out.write_char('\n');
         }
     }
 
-    pub(crate) fn write_one_md<W>(&mut self, out: &mut Output<W>, node_ref: &'md MdElem)
+    pub(crate) fn write_one_md<W>(&mut self, out: &mut Output<W>, node_ref: &'md MdElem, include_heading: bool)
     where
         W: SimpleWrite,
     {
@@ -166,17 +177,19 @@ impl<'md> MdWriterState<'_, 'md> {
                 self.write_md(out, items.iter(), false);
             }
             MdElem::Section(Section { depth, title, body }) => {
-                out.with_block(Block::Plain, |out| {
-                    out.without_wrapping(|out| {
-                        for _ in 0..*depth {
-                            out.write_str("#");
-                        }
-                        if !title.is_empty() {
-                            out.write_str(" ");
-                            self.inlines_writer.write_line(out, title);
-                        }
+                if include_heading {
+                    out.with_block(Block::Plain, |out| {
+                        out.without_wrapping(|out| {
+                            for _ in 0..*depth {
+                                out.write_str("#");
+                            }
+                            if !title.is_empty() {
+                                out.write_str(" ");
+                                self.inlines_writer.write_line(out, title);
+                            }
+                        });
                     });
-                });
+                }
                 self.write_md(out, body.iter(), false);
                 self.write_link_refs_as_needed(out);
             }
@@ -2510,7 +2523,7 @@ pub(crate) mod tests {
         nodes.iter().for_each(|n| VARIANTS_CHECKER.see(n));
 
         let mut out = Output::without_text_wrapping(String::default());
-        write_md(options, &mut out, &ctx, &nodes);
+        write_md(options, &mut out, &ctx, &nodes, false);
         let actual = out.take_underlying().unwrap();
         assert_eq!(&actual, expect);
     }

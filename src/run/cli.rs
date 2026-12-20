@@ -226,7 +226,7 @@ impl RunOptions {
     pub fn should_add_breaks(&self) -> bool {
         self.add_breaks.unwrap_or(match self.output {
             OutputFormat::Json => false,
-            OutputFormat::Markdown | OutputFormat::Md => true,
+            OutputFormat::Markdown | OutputFormat::Md | OutputFormat::MarkdownBody => true,
             OutputFormat::Plain => false,
         })
     }
@@ -246,7 +246,7 @@ impl CliOptions {
                     return false;
                 }
             }
-            OutputFormat::Markdown | OutputFormat::Md => {}
+            OutputFormat::Markdown | OutputFormat::Md | OutputFormat::MarkdownBody => {}
             OutputFormat::Plain => {}
         }
         if self.br_umbrella {
@@ -272,6 +272,9 @@ pub enum OutputFormat {
 
     /// Alias for markdown
     Md,
+
+    /// Output Markdown without the heading of each selected section. Nested headings are kept.
+    MarkdownBody,
 
     /// Output results as JSON. Spans of inline elements (like within a single paragraph) will be rendered as a single string of
     /// Markdown, not as separate JSON elements.
@@ -317,6 +320,7 @@ impl Display for OutputFormat {
     fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
         let self_str = match self {
             OutputFormat::Markdown | OutputFormat::Md => "markdown",
+            OutputFormat::MarkdownBody => "markdown-body",
             OutputFormat::Json => "json",
             OutputFormat::Plain => "plain",
         };
