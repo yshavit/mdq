@@ -1,4 +1,3 @@
-use clap::Parser;
 use mdq::run::Error;
 use std::io::ErrorKind;
 use std::{env, io};
@@ -64,7 +63,7 @@ impl<const N: usize> Case<N> {
 
     fn run(&self) -> (bool, String, String) {
         let all_cli_args = ["cmd"].iter().chain(&self.cli_args);
-        let cli = mdq::run::CliOptions::try_parse_from(all_cli_args).unwrap();
+        let cli = mdq::run::CliOptions::try_parse_cli_from(all_cli_args).unwrap();
         let mut runner = CaseRunner {
             case: self,
             stdout: vec![],
