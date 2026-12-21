@@ -179,6 +179,20 @@ This will match Markdown like:
 >
 > https://tickets.example.com/PROJ-1234
 
+### Selecting sections except one title
+
+To keep the sections whose titles are not exactly `Draft`:
+
+```bash
+mdq '# /^(?!Draft$).*$/' --no-br README.md
+```
+
+The anchors matter: mdq searches for a matching substring, so an unanchored
+negative lookahead can match an empty substring even in the title you meant
+to exclude. `--no-br` removes the separators between the matched sections.
+A match includes its child sections, so this does not remove a nested `Draft`
+section from an already selected parent.
+
 ### Whittling down a big table
 
 Let's say you have a table whose columns reference people in an on-call schedule, rows correspond to weeks in `YYYY-MM-DD` format:
