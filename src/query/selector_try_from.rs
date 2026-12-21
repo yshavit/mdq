@@ -1000,7 +1000,7 @@ mod tests {
                 Err(InnerParseError::Pest(err)) => format!("{err}"),
                 Err(InnerParseError::Other(span, message)) => {
                     let error = Error::new_from_span(Span::new(query_text, span.start, span.end).unwrap(), message);
-                    format! {"{error}"}
+                    format!("{error}")
                 }
             },
             Err(err) => format!("{err}"),
