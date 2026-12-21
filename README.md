@@ -155,6 +155,17 @@ In any of the above, the text may be:
 - a `/regex/` match or `!s/regex/replace/` (see the user manual for [caveats about replacements])
 - omitted or `*`, to mean "any"
 
+Start a paragraph query with `P:`, even when the matcher is a regex.
+Paragraph matchers see the text, not emphasis markers: both queries below
+match `**Hello**, _world_.` and return the formatted paragraph.
+
+```sh
+mdq 'P: "Hello, world."' notes.md
+mdq 'P: /^Hello, world\.$/' notes.md
+```
+
+A regex such as `P: /\*\*/` does not select bold text by its Markdown delimiters.
+
 See the [tutorial] for a bit more detail, and [user manual] for the full picture.
 
 [caveats about replacements]: https://github.com/yshavit/mdq/wiki/Full-User-Manual#regex-replacements
