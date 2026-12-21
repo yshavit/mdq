@@ -168,12 +168,20 @@ impl<'md> MdWriterState<'_, 'md> {
             MdElem::Section(Section { depth, title, body }) => {
                 out.with_block(Block::Plain, |out| {
                     out.without_wrapping(|out| {
-                        for _ in 0..*depth {
-                            out.write_str("#");
-                        }
-                        if !title.is_empty() {
-                            out.write_str(" ");
-                            self.inlines_writer.write_line(out, title);
+                        let title_text = self.line_to_string(title);
+                        // ATX headings end at the first newline. Use Setext for multiline titles.
+                        if matches!(*depth, 1 | 2) && title_text.contains('\n') {
+                            out.write_str(&title_text);
+                            out.write_char('\n');
+                            out.write_str(if *depth == 1 { "===" } else { "---" });
+                        } else {
+                            for _ in 0..*depth {
+                                out.write_char('#');
+                            }
+                            if !title.is_empty() {
+                                out.write_char(' ');
+                                out.write_str(&title_text);
+                            }
                         }
                     });
                 });
@@ -516,7 +524,7 @@ impl<'md> MdWriterState<'_, 'md> {
         });
     }
 
-    fn line_to_string(&mut self, line: &'md TableCell) -> String {
+    fn line_to_string(&mut self, line: &'md [Inline]) -> String {
         let mut out = Output::without_text_wrapping(String::with_capacity(line.len() * 10)); // rough guess
         self.inlines_writer.write_line(&mut out, line);
         out.take_underlying().unwrap()
