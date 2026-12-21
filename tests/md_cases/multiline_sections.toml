@@ -1,0 +1,51 @@
+[given]
+md = '''
+Top line
+*second* line
+========
+
+An introduction.
+
+First line
+[another](https://example.com) line
+---------------------------------
+
+First paragraph.
+'''
+
+[expect."preserves both multiline section levels"]
+cli_args = ["--link-format=keep", "# top line"]
+output = '''
+Top line
+_second_ line
+===
+
+An introduction.
+
+First line
+[another](https://example.com) line
+---
+
+First paragraph.
+'''
+
+[expect."preserves heading line breaks with wrapping"]
+cli_args = ["--link-format=keep", "--wrap-width", "22", "#{2} first line"]
+output = '''
+First line
+[another](https://example.com) line
+---
+
+First paragraph.
+'''
+
+
+[expect."chained"]
+cli_args = ["--link-format=keep", "# top line | #{2} first line"]
+output = '''
+First line
+[another](https://example.com) line
+---
+
+First paragraph.
+'''

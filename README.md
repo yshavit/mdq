@@ -36,6 +36,18 @@ mdq '- [ ]'
 mdq is available under the Apache 2.0 or MIT licenses, at your option. I am open to other permissive licenses, if you
 have one you prefer.
 
+mdq extracts and re-renders Markdown; it does not preserve the original file
+byte for byte. If you want the output to keep inline links inline and reference
+links as references, use `--link-format keep`. Use `--no-br` to skip the
+thematic breaks mdq adds between Markdown results:
+
+```shell
+mdq --link-format keep --no-br '# usage' example.md
+```
+
+These flags do not generally preserve source formatting. For example, a
+Setext heading written with an underline can still be emitted as a `#` heading.
+
 # Installation
 
 > [!tip]
@@ -126,6 +138,15 @@ The filter syntax is designed to mirror Markdown syntax. You can select...
 (Tables selection differs from other selections in that you can actually select only certain headers and rows, such that
 the resulting element is of a different shape than the original. See the example below, or the wiki for more detail.)
 
+To match sections by heading level, use `#{2}` for exactly level 2 or
+`#{2,4}` for levels 2 through 4. Either bound can be omitted: `#{2,}`
+matches levels 2 through 6 and `#{,2}` matches levels 1 and 2. You can
+still match the title, for example `mdq '#{2} Installation' README.md`.
+
+The level is tested against the heading of each selected section. A
+matched section includes its children, so this does not remove deeper
+headings from the selected section.
+
 In any of the above, the text may be:
 
 - an `unquoted string` that starts with a letter; this is case-insensitive
@@ -178,6 +199,20 @@ This will match Markdown like:
 > #### Ticket
 >
 > https://tickets.example.com/PROJ-1234
+
+### Selecting sections except one title
+
+To keep the sections whose titles are not exactly `Draft`:
+
+```bash
+mdq '# /^(?!Draft$).*$/' --no-br README.md
+```
+
+The anchors matter: mdq searches for a matching substring, so an unanchored
+negative lookahead can match an empty substring even in the title you meant
+to exclude. `--no-br` removes the separators between the matched sections.
+A match includes its child sections, so this does not remove a nested `Draft`
+section from an already selected parent.
 
 ### Whittling down a big table
 
