@@ -2286,6 +2286,38 @@ mod tests {
         }
 
         #[test]
+        fn nested_ordered_list() {
+            let (root, lookups) = parse(indoc! {r#"
+                1. Alpha
+
+                   2. Bravo
+            "#});
+            assert_eq!(root.children.len(), 1);
+            check!(&root.children[0], Node::List(_), lookups => m_node!(MdElem::List { starting_index, items }) = {
+                assert_eq!(starting_index, Some(1));
+                assert_eq!(items, vec![
+                    ListItem {
+                        checked: None,
+                        item: md_elems![
+                            "Alpha",
+                            List {
+                                starting_index: Some(2),
+                                items: vec![ListItem {
+                                    checked: None,
+                                    item: md_elems!["Bravo"],
+                                }],
+                            },
+                        ],
+                    },
+                ]);
+            });
+        }
+
+        #[test]
+        fn nested_ordered_list_after_code_block() {
+            let (root, lookups) = parse(indoc! {r#"
+                1. 
+        #[test]
         fn text_and_break() {
             let (root, lookups) = parse_with(
                 &ParseOptions::gfm(),
