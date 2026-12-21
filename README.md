@@ -36,6 +36,18 @@ mdq '- [ ]'
 mdq is available under the Apache 2.0 or MIT licenses, at your option. I am open to other permissive licenses, if you
 have one you prefer.
 
+mdq extracts and re-renders Markdown; it does not preserve the original file
+byte for byte. If you want the output to keep inline links inline and reference
+links as references, use `--link-format keep`. Use `--no-br` to skip the
+thematic breaks mdq adds between Markdown results:
+
+```shell
+mdq --link-format keep --no-br '# usage' example.md
+```
+
+These flags do not generally preserve source formatting. For example, a
+Setext heading written with an underline can still be emitted as a `#` heading.
+
 # Installation
 
 > [!tip]
