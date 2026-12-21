@@ -138,6 +138,12 @@ The filter syntax is designed to mirror Markdown syntax. You can select...
 (Tables selection differs from other selections in that you can actually select only certain headers and rows, such that
 the resulting element is of a different shape than the original. See the example below, or the wiki for more detail.)
 
+Block quote text matching does not treat a nested list marker as text.
+To select matching list items from block quotes, chain the two selectors:
+`mdq '> | - example' notes.md`. This returns the matching list items,
+not the enclosing block quotes. `> - example` is not a valid single
+selector, and quoting `- example` searches quote text rather than list items.
+
 To match sections by heading level, use `#{2}` for exactly level 2 or
 `#{2,4}` for levels 2 through 4. Either bound can be omitted: `#{2,}`
 matches levels 2 through 6 and `#{,2}` matches levels 1 and 2. You can
