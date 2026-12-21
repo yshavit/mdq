@@ -1456,6 +1456,23 @@ impl MdDoc {
     }
 }
 
+fn ordered_list_marker(list: &mdast::List, source: &str) -> Option<(usize, u8)> {
+    if !list.ordered {
+        return None;
+    }
+    let start = &list.position.as_ref()?.start;
+    let text = source.as_bytes().get(start.offset..)?;
+    if !text.first()?.is_ascii_digit() {
+        return None;
+    }
+    let marker = text.iter().copied().find(|b| !b.is_ascii_digit())?;
+    matches!(marker, b'.' | b')').then_some((start.column, marker))
+}
+
+fn non_list_item(node: mdast::Node) -> InvalidMd {
+    InvalidMd::NonListItemDirectlyUnderList(MarkdownPart { node: Box::new(node) })
+}
+
 impl MdElem {
     fn from_mdast_0(node: mdast::Node, lookups: &Lookups<'_>, ctx: &mut MdContext) -> Result<Vec<Self>, InvalidMd> {
         let result = match node {
@@ -1465,17 +1482,32 @@ impl MdElem {
             }),
             mdast::Node::List(node) => {
                 let mut li_nodes = Vec::with_capacity(node.children.len());
-                for node in node.children {
-                    let mdast::Node::ListItem(li_node) = node else {
-                        return Err(InvalidMd::NonListItemDirectlyUnderList(MarkdownPart {
-                            node: Box::new(node),
-                        }));
+                let marker = ordered_list_marker(&node, lookups.source);
+                let mut previous_ends_in_code = false;
+                for child in node.children {
+                    let (item, tail_items) = match child {
+                        item @ mdast::Node::ListItem(_) => (Some(item), Vec::new()),
+                        // markdown-rs can wrap the following same-indent items in a second list
+                        // after an unclosed fenced code block. At this level they are siblings.
+                        mdast::Node::List(tail)
+                            if previous_ends_in_code
+                                && marker.is_some()
+                                && marker == ordered_list_marker(&tail, lookups.source) =>
+                        {
+                            (None, tail.children)
+                        }
+                        child => return Err(non_list_item(child)),
                     };
-                    let li_mdq = ListItem {
-                        checked: li_node.checked,
-                        item: MdElem::all(li_node.children, lookups, ctx)?,
-                    };
-                    li_nodes.push(li_mdq);
+                    for child in item.into_iter().chain(tail_items) {
+                        let mdast::Node::ListItem(item) = child else {
+                            return Err(non_list_item(child));
+                        };
+                        previous_ends_in_code = matches!(item.children.last(), Some(mdast::Node::Code(_)));
+                        li_nodes.push(ListItem {
+                            checked: item.checked,
+                            item: MdElem::all(item.children, lookups, ctx)?,
+                        });
+                    }
                 }
                 m_node!(MdElem::List {
                     starting_index: node.start,
@@ -2247,6 +2279,67 @@ mod tests {
                         item: md_elems![
                             "Sixth",
                             "With a paragraph",
+                        ],
+                    },
+                ]);
+            });
+        }
+
+        #[test]
+        fn nested_ordered_list() {
+            let (root, lookups) = parse(indoc! {r#"
+                1. Alpha
+
+                   2. Bravo
+            "#});
+            assert_eq!(root.children.len(), 1);
+            check!(&root.children[0], Node::List(_), lookups => m_node!(MdElem::List { starting_index, items }) = {
+                assert_eq!(starting_index, Some(1));
+                assert_eq!(items, vec![
+                    ListItem {
+                        checked: None,
+                        item: md_elems![
+                            "Alpha",
+                            List {
+                                starting_index: Some(2),
+                                items: vec![ListItem {
+                                    checked: None,
+                                    item: md_elems!["Bravo"],
+                                }],
+                            },
+                        ],
+                    },
+                ]);
+            });
+        }
+
+        #[test]
+        fn nested_ordered_list_after_code_block() {
+            let (root, lookups) = parse(indoc! {r#"
+                1. ```
+                   Alpha
+                   ```
+
+                   2. Bravo
+            "#});
+            assert_eq!(root.children.len(), 1);
+            check!(&root.children[0], Node::List(_), lookups => m_node!(MdElem::List { starting_index, items }) = {
+                assert_eq!(starting_index, Some(1));
+                assert_eq!(items, vec![
+                    ListItem {
+                        checked: None,
+                        item: md_elems![
+                            CodeBlock {
+                                variant: CodeVariant::Code(None),
+                                value: "Alpha".to_string(),
+                            },
+                            List {
+                                starting_index: Some(2),
+                                items: vec![ListItem {
+                                    checked: None,
+                                    item: md_elems!["Bravo"],
+                                }],
+                            },
                         ],
                     },
                 ]);
