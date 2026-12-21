@@ -22,7 +22,8 @@
 //! let selector = Selector::Section(section);
 //! assert_eq!(selector, Selector::try_from("#{2} *").unwrap());
 //! ```
-//! A struct literal can no longer create a selector matcher outside this crate:
+//!
+//! A struct literal cannot create a selector matcher outside this crate:
 //!
 //! ```compile_fail,E0639
 //! use mdq::select::{MatchReplace, Matcher, SectionMatcher};
