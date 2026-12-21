@@ -1,0 +1,34 @@
+[chained]
+needed = false
+
+[given]
+md = '''
+1. ```shell
+   alpha
+2. ```shell
+   beta
+   ```
+'''
+
+[expect."select both items"]
+cli_args = ['--no-br', '']
+output = '''
+1. ```shell
+   alpha
+   ```
+2. ```shell
+   beta
+   ```
+'''
+
+[expect."select both code blocks"]
+cli_args = ['--no-br', '```shell']
+output = '''
+```shell
+alpha
+```
+
+```shell
+beta
+```
+'''

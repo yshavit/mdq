@@ -137,6 +137,12 @@ The filter syntax is designed to mirror Markdown syntax. You can select...
 
 (Table selectors can return just the matching columns and rows. See the example below or the wiki for more detail.)
 
+Block quote text matching does not treat a nested list marker as text.
+To select matching list items from block quotes, chain the two selectors:
+`mdq '> | - example' notes.md`. This returns the matching list items,
+not the enclosing block quotes. `> - example` is not a valid single
+selector, and quoting `- example` searches quote text rather than list items.
+
 To match sections by heading level, use `#{2}` for exactly level 2 or
 `#{2,4}` for levels 2 through 4. Either bound can be omitted: `#{2,}`
 matches levels 2 through 6 and `#{,2}` matches levels 1 and 2. You can
@@ -168,6 +174,17 @@ In any of the above, the text may be:
 - a string (quoted or unquoted) anchored by `^` or `$` (for start and end of string, respectively)
 - a `/regex/` match or `!s/regex/replace/` (see the user manual for [caveats about replacements])
 - omitted or `*`, to mean "any"
+
+Start a paragraph query with `P:`, even when the matcher is a regex.
+Paragraph matchers see the text, not emphasis markers: both queries below
+match `**Hello**, _world_.` and return the formatted paragraph.
+
+```sh
+mdq 'P: "Hello, world."' notes.md
+mdq 'P: /^Hello, world\.$/' notes.md
+```
+
+A regex such as `P: /\*\*/` does not select bold text by its Markdown delimiters.
 
 See the [tutorial] for a bit more detail, and [user manual] for the full picture.
 
