@@ -18,6 +18,7 @@ pub enum ListItemTask {
 
 /// matcher for [`Selector::ListItem`]
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[non_exhaustive]
 pub struct ListItemMatcher {
     /// Whether this matches an ordered list (`1. foo`) or an unordered one (`- foo`).
     pub ordered: bool,
@@ -28,8 +29,16 @@ pub struct ListItemMatcher {
     pub matcher: MatchReplace,
 }
 
+impl ListItemMatcher {
+    /// Create a matcher for an ordered or unordered list item.
+    pub fn new(ordered: bool, task: ListItemTask, matcher: MatchReplace) -> Self {
+        Self { ordered, task, matcher }
+    }
+}
+
 /// matcher for [`Selector::Section`]
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[non_exhaustive]
 pub struct SectionMatcher {
     pub title: MatchReplace,
     /// The minimum level to match, inclusive. In other words, matches sections whose `h<n>` has $n ≥ level_min$.
@@ -46,50 +55,120 @@ pub struct SectionMatcher {
     pub level_max: Option<u8>,
 }
 
+impl SectionMatcher {
+    /// Create a section matcher with optional inclusive level bounds.
+    pub fn new(title: MatchReplace, level_min: Option<u8>, level_max: Option<u8>) -> Self {
+        Self {
+            title,
+            level_min,
+            level_max,
+        }
+    }
+}
+
 /// matcher for both [`Selector::Link`] and [`Selector::Image`]
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[non_exhaustive]
 pub struct LinklikeMatcher {
     pub display_matcher: MatchReplace,
     pub url_matcher: MatchReplace,
 }
 
+impl LinklikeMatcher {
+    /// Create a matcher for the visible text and URL of a link or image.
+    pub fn new(display_matcher: MatchReplace, url_matcher: MatchReplace) -> Self {
+        Self {
+            display_matcher,
+            url_matcher,
+        }
+    }
+}
+
 /// matcher for [`Selector::BlockQuote`]
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[non_exhaustive]
 pub struct BlockQuoteMatcher {
     pub text: MatchReplace,
 }
 
+impl BlockQuoteMatcher {
+    /// Create a matcher for block quote text.
+    pub fn new(text: MatchReplace) -> Self {
+        Self { text }
+    }
+}
+
 /// matcher for [`Selector::Html`]
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[non_exhaustive]
 pub struct HtmlMatcher {
     pub html: MatchReplace,
 }
 
+impl HtmlMatcher {
+    /// Create a matcher for HTML content.
+    pub fn new(html: MatchReplace) -> Self {
+        Self { html }
+    }
+}
+
 /// matcher for [`Selector::Paragraph`]
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[non_exhaustive]
 pub struct ParagraphMatcher {
     pub text: MatchReplace,
 }
 
+impl ParagraphMatcher {
+    /// Create a matcher for paragraph text.
+    pub fn new(text: MatchReplace) -> Self {
+        Self { text }
+    }
+}
+
 /// matcher for [`Selector::CodeBlock`]
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[non_exhaustive]
 pub struct CodeBlockMatcher {
     pub language: MatchReplace,
     pub contents: MatchReplace,
 }
 
+impl CodeBlockMatcher {
+    /// Create a matcher for a code block language and contents.
+    pub fn new(language: MatchReplace, contents: MatchReplace) -> Self {
+        Self { language, contents }
+    }
+}
+
 /// matcher for [`Selector::FrontMatter`]
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[non_exhaustive]
 pub struct FrontMatterMatcher {
     pub variant: Option<FrontMatterVariant>,
     pub text: MatchReplace,
 }
 
+impl FrontMatterMatcher {
+    /// Create a front matter matcher, optionally limited to one format.
+    pub fn new(variant: Option<FrontMatterVariant>, text: MatchReplace) -> Self {
+        Self { variant, text }
+    }
+}
+
 /// matcher for [`Selector::Table`]
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[non_exhaustive]
 pub struct TableMatcher {
     pub headers: MatchReplace,
     pub rows: MatchReplace,
+}
+
+impl TableMatcher {
+    /// Create a matcher for table headers and rows.
+    pub fn new(headers: MatchReplace, rows: MatchReplace) -> Self {
+        Self { headers, rows }
+    }
 }
 
 /// The in-memory equivalent of mdq's selector query string.
