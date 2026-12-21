@@ -53,7 +53,7 @@ pub(crate) fn regex_replace_inlines(
             .map_err(|e| map_re_error(e, pattern))?,
         Some(replacement) => {
             let mut matched_any = false;
-            for capture in pattern.captures_iter(&flattened_text) {
+            for capture in pattern.captures_iter(flattened_text.as_str()) {
                 matched_any = true;
                 let capture = capture.map_err(|e| map_re_error(e, pattern))?;
                 let capture_match = capture.get(0).expect("unwrap of capture's 0-group");
