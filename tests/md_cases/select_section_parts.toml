@@ -1,0 +1,135 @@
+[given]
+md = '''
+# Empty
+
+# Foo
+
+Intro.
+
+- One
+- Two
+
+## Sub *title*
+
+Nested.
+
+# Other
+
+Outside.
+'''
+
+[expect."body keeps blocks and nested headings together"]
+cli_args = ['#{body} ^"Foo"$']
+output = '''
+Intro.
+
+- One
+- Two
+
+## Sub _title_
+
+Nested.
+'''
+
+[expect."empty body yields no result"]
+cli_args = ['#{body} Empty']
+output = ''
+expect_success = false
+
+[expect."only nonempty bodies get separators"]
+cli_args = ['#{1;body}']
+output = '''
+Intro.
+
+- One
+- Two
+
+## Sub _title_
+
+Nested.
+
+   -----
+
+Outside.
+'''
+
+[expect."chained"]
+cli_args = ['#{body} "Foo" | - ']
+output = '''
+- One
+
+   -----
+
+- Two
+'''
+
+[expect."select a nested section from a body"]
+cli_args = ['#{body} "Foo" | # "Sub"']
+output = '''
+## Sub _title_
+
+Nested.
+'''
+
+[expect."body excludes the matched section itself"]
+cli_args = ['#{body} Foo | # Foo']
+output = ''
+expect_success = false
+
+[expect."body with level range and regex"]
+cli_args = ['#{2,4;body} /^Sub/']
+output = '''
+Nested.
+'''
+
+[expect."body with open range"]
+cli_args = ['#{body ; 2,}']
+output = '''
+Nested.
+'''
+
+[expect."exclude a section by title"]
+cli_args = ['#{body} /^(?!Foo$).*$/']
+output = """
+Nested.
+
+   -----
+
+Outside.
+"""
+
+[expect."heading is a paragraph with inline formatting"]
+cli_args = ['#{heading;2} | P: title']
+output = '''
+Sub _title_
+'''
+
+[expect."heading uses title replacements"]
+cli_args = ['#{heading} !s/Sub/New/']
+output = '''
+New _title_
+'''
+
+[expect."plain heading"]
+cli_args = ['-o', 'plain', '#{heading} Sub']
+output = '''
+Sub title
+'''
+
+[expect."json heading"]
+cli_args = ['-o', 'json', '#{heading} Sub']
+output_json = true
+output = '''
+{"items":[{"paragraph":"Sub _title_"}]}
+'''
+
+[expect."json body"]
+cli_args = ['-o', 'json', '#{body} Foo']
+output_json = true
+output = '''
+{"items":[{"document":[
+  {"paragraph":"Intro."},
+  {"list":[{"item":[{"paragraph":"One"}]},{"item":[{"paragraph":"Two"}]}]},
+  {"section":{"depth":2,"title":"Sub _title_","body":[{"paragraph":"Nested."}]}}
+]}]}
+'''

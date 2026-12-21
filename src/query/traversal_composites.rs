@@ -75,6 +75,7 @@ macro_rules! composite_finder {
 }
 
 composite_finder! { Section {
+    section_part OnePair<'a>: ByRule,
     title OnePair<'a>: ByTag,
     level_min OnePair<'a>: ByTag,
     level_comma OnePair<'a>: ByTag, // We only actually care if it's present, but this lets us also get its span

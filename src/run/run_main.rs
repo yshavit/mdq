@@ -212,13 +212,6 @@ fn run_or_error(cli: &RunOptions, os: &mut impl OsFacade) -> Result<bool, Error>
             OutputFormat::Markdown | OutputFormat::Md => {
                 MdWriter::with_options(md_options).write(&ctx, &pipeline_nodes, &mut output::IoAdapter(&mut stdout));
             }
-            OutputFormat::MarkdownBody => {
-                MdWriter::with_options(md_options).omit_outer_section_headings().write(
-                    &ctx,
-                    &pipeline_nodes,
-                    &mut output::IoAdapter(&mut stdout),
-                );
-            }
             OutputFormat::Json => {
                 let inline_options = md_options.inline_options;
                 serde_json::to_writer(&mut stdout, &SerializableMd::new(&pipeline_nodes, &ctx, inline_options))

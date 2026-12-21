@@ -172,7 +172,9 @@ create_options_structs! {
         /// This defaults to true for Markdown output, and false for plain text output.
         add_breaks,
 
-        /// The selectors string
+        /// The selectors string. Use # for a whole section, #{body} to keep its body and nested headings,
+        /// or #{heading} for the heading as a paragraph. Combine either part with a level or range
+        /// using a semicolon, as in #{2,4;body} or #{heading;2}.
         selectors,
 
         /// An optional list of Markdown files to parse, by path. If not provided, standard input will be used.
@@ -226,7 +228,7 @@ impl RunOptions {
     pub fn should_add_breaks(&self) -> bool {
         self.add_breaks.unwrap_or(match self.output {
             OutputFormat::Json => false,
-            OutputFormat::Markdown | OutputFormat::Md | OutputFormat::MarkdownBody => true,
+            OutputFormat::Markdown | OutputFormat::Md => true,
             OutputFormat::Plain => false,
         })
     }
@@ -246,7 +248,7 @@ impl CliOptions {
                     return false;
                 }
             }
-            OutputFormat::Markdown | OutputFormat::Md | OutputFormat::MarkdownBody => {}
+            OutputFormat::Markdown | OutputFormat::Md => {}
             OutputFormat::Plain => {}
         }
         if self.br_umbrella {
@@ -272,9 +274,6 @@ pub enum OutputFormat {
 
     /// Alias for markdown
     Md,
-
-    /// Output Markdown without the heading of each selected section. Nested headings are kept.
-    MarkdownBody,
 
     /// Output results as JSON. Spans of inline elements (like within a single paragraph) will be rendered as a single string of
     /// Markdown, not as separate JSON elements.
@@ -320,7 +319,6 @@ impl Display for OutputFormat {
     fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
         let self_str = match self {
             OutputFormat::Markdown | OutputFormat::Md => "markdown",
-            OutputFormat::MarkdownBody => "markdown-body",
             OutputFormat::Json => "json",
             OutputFormat::Plain => "plain",
         };

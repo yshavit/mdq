@@ -4,7 +4,7 @@ Usage: mdq [OPTIONS] [selectors] [MARKDOWN_FILE_PATHS]...
 
 Arguments:
   [selectors]
-          The selectors string
+          The selectors string. Use # for a whole section, #{body} to keep its body and nested headings, or #{heading} for the heading as a paragraph. Combine either part with a level or range using a semicolon, as in #{2,4;body} or #{heading;2}
 
   [MARKDOWN_FILE_PATHS]...
           An optional list of Markdown files to parse, by path. If not provided, standard input will be used.
@@ -50,11 +50,10 @@ Options:
           Specifies the output format. Defaults to markdown
 
           Possible values:
-          - markdown:      Output results as Markdown
-          - md:            Alias for markdown
-          - markdown-body: Output Markdown without the heading of each selected section. Nested headings are kept
-          - json:          Output results as JSON. Spans of inline elements (like within a single paragraph) will be rendered as a single string of Markdown, not as separate JSON elements
-          - plain:         Outputs just the plain text. This retrains the spacing between paragraphs and paragraph-like blocks (code blocks, block quotes, etc.) but removes all other formating, including inline formatting. Links are rendered as just their display text, and footnotes are removed entirely
+          - markdown: Output results as Markdown
+          - md:       Alias for markdown
+          - json:     Output results as JSON. Spans of inline elements (like within a single paragraph) will be rendered as a single string of Markdown, not as separate JSON elements
+          - plain:    Outputs just the plain text. This retrains the spacing between paragraphs and paragraph-like blocks (code blocks, block quotes, etc.) but removes all other formating, including inline formatting. Links are rendered as just their display text, and footnotes are removed entirely
           
           [default: markdown]
 

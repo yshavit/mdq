@@ -8,7 +8,7 @@ use crate::query::traversal_composites::{
 use crate::query::{DetachedSpan, InnerParseError, Pair, Pairs, Query};
 use crate::select::{
     BlockQuoteMatcher, CodeBlockMatcher, FrontMatterMatcher, HtmlMatcher, LinklikeMatcher, ListItemMatcher,
-    ListItemTask, MatchReplace, Matcher, ParagraphMatcher, SectionMatcher, Selector, TableMatcher,
+    ListItemTask, MatchReplace, Matcher, ParagraphMatcher, SectionMatcher, SectionPart, Selector, TableMatcher,
 };
 
 impl Selector {
@@ -48,11 +48,18 @@ impl Selector {
         match as_rule {
             Rule::select_section => {
                 let SectionResults {
+                    section_part,
                     title,
                     level_min,
                     level_comma,
                     level_max,
                 } = SectionTraverser::traverse(children);
+                let part = match section_part.take().map_err(to_parse_error)?.map(|pair| pair.as_str()) {
+                    None => SectionPart::Whole,
+                    Some("body") => SectionPart::Body,
+                    Some("heading") => SectionPart::Heading,
+                    Some(_) => unreachable!("section_part only accepts body or heading"),
+                };
                 let title = MatchReplace::try_from(title.take().map_err(to_parse_error)?)?;
 
                 fn parse_level(span: DetachedSpan, ast: OnePair) -> Result<Option<u8>, InnerParseError> {
@@ -80,12 +87,6 @@ impl Selector {
 
                 // Check some special cases
                 match (level_min.is_some(), level_comma, level_max.is_some()) {
-                    (true, None, true) => {
-                        // If both are set, there must be a comma; otherwise it's multi-digit, which isn't allowed.
-                        // (Our rule of (0..9)+ should make this impossible, but let's check anyway.)
-                        // e.g.: #{12}
-                        return Err(to_parse_error("expected digit 1 - 6".to_string()));
-                    }
                     (false, Some(level_comma), false) => {
                         // If there's no min or max, but there is a comma, that's an error on the comma.
                         // e.g.: "#{,}"
@@ -101,6 +102,7 @@ impl Selector {
                 }
 
                 Ok(Self::Section(SectionMatcher {
+                    part,
                     title,
                     level_min,
                     level_max,
@@ -292,6 +294,7 @@ mod tests {
             find_selector(
                 "| #",
                 Selector::Section(SectionMatcher {
+                    part: SectionPart::Whole,
                     title: without_replace(Matcher::Any { explicit: false }),
                     level_min: None,
                     level_max: None,
@@ -304,6 +307,7 @@ mod tests {
             find_selector(
                 "# |",
                 Selector::Section(SectionMatcher {
+                    part: SectionPart::Whole,
                     title: without_replace(Matcher::Any { explicit: false }),
                     level_min: None,
                     level_max: None,
@@ -317,6 +321,7 @@ mod tests {
                 "# | []()",
                 Selector::Chain(vec![
                     Selector::Section(SectionMatcher {
+                        part: SectionPart::Whole,
                         title: without_replace(Matcher::Any { explicit: false }),
                         level_min: None,
                         level_max: None,
@@ -335,6 +340,7 @@ mod tests {
                 "# || | []()",
                 Selector::Chain(vec![
                     Selector::Section(SectionMatcher {
+                        part: SectionPart::Whole,
                         title: without_replace(Matcher::Any { explicit: false }),
                         level_min: None,
                         level_max: None,
@@ -357,6 +363,7 @@ mod tests {
             find_selector(
                 "#",
                 Selector::Section(SectionMatcher {
+                    part: SectionPart::Whole,
                     title: without_replace(Matcher::Any { explicit: false }),
                     level_min: None,
                     level_max: None,
@@ -369,6 +376,7 @@ mod tests {
             find_selector(
                 "# foo",
                 Selector::Section(SectionMatcher {
+                    part: SectionPart::Whole,
                     title: matcher_text(false, "foo", false),
                     level_min: None,
                     level_max: None,
@@ -381,6 +389,7 @@ mod tests {
             find_selector(
                 "#{2}",
                 Selector::Section(SectionMatcher {
+                    part: SectionPart::Whole,
                     title: without_replace(Matcher::Any { explicit: false }),
                     level_min: Some(2),
                     level_max: Some(2),
@@ -393,6 +402,7 @@ mod tests {
             find_selector(
                 "#{2,}",
                 Selector::Section(SectionMatcher {
+                    part: SectionPart::Whole,
                     title: without_replace(Matcher::Any { explicit: false }),
                     level_min: Some(2),
                     level_max: None,
@@ -405,11 +415,52 @@ mod tests {
             find_selector(
                 "#{,2}",
                 Selector::Section(SectionMatcher {
+                    part: SectionPart::Whole,
                     title: without_replace(Matcher::Any { explicit: false }),
                     level_min: None,
                     level_max: Some(2),
                 }),
             );
+        }
+
+        #[test]
+        fn section_parts_with_levels() {
+            for (query, part, level_min, level_max) in [
+                ("#{2,4;body}", SectionPart::Body, Some(2), Some(4)),
+                ("#{ body ; 2, }", SectionPart::Body, Some(2), None),
+                ("#{2,;body}", SectionPart::Body, Some(2), None),
+                ("#{,2 ; heading}", SectionPart::Heading, None, Some(2)),
+                ("#{heading;3}", SectionPart::Heading, Some(3), Some(3)),
+            ] {
+                find_selector(
+                    query,
+                    Selector::Section(SectionMatcher {
+                        part,
+                        title: without_replace(Matcher::Any { explicit: false }),
+                        level_min,
+                        level_max,
+                    }),
+                );
+            }
+        }
+
+        #[test]
+        fn invalid_section_modifiers() {
+            for query in [
+                "#{body;heading}",
+                "#{body;body}",
+                "#{heading;heading}",
+                "#{unknown}",
+                "#{2;3}",
+                "#{2,4;,5}",
+                "#{body;}",
+                "#{;body}",
+                "#{body;2;heading}",
+                "#{body;7}",
+                "#{,;heading}",
+            ] {
+                assert!(Selector::try_parse(query).is_err(), "accepted {query}");
+            }
         }
 
         #[test]
@@ -431,6 +482,7 @@ mod tests {
             find_selector(
                 "#{,2} fizz",
                 Selector::Section(SectionMatcher {
+                    part: SectionPart::Whole,
                     title: matcher_text(false, "fizz", false),
                     level_min: None,
                     level_max: Some(2),

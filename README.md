@@ -135,8 +135,7 @@ The filter syntax is designed to mirror Markdown syntax. You can select...
 | Tables           | `:-: header text :-: row text`      |
 | Front matter     | `+++[toml\|yaml] front matter text` |
 
-(Tables selection differs from other selections in that you can actually select only certain headers and rows, such that
-the resulting element is of a different shape than the original. See the example below, or the wiki for more detail.)
+(Table selectors can return just the matching columns and rows. See the example below or the wiki for more detail.)
 
 To match sections by heading level, use `#{2}` for exactly level 2 or
 `#{2,4}` for levels 2 through 4. Either bound can be omitted: `#{2,}`
@@ -146,6 +145,21 @@ still match the title, for example `mdq '#{2} Installation' README.md`.
 The level is tested against the heading of each selected section. A
 matched section includes its children, so this does not remove deeper
 headings from the selected section.
+
+By default, `#` returns the whole section. Use `#{body}` to omit just the
+matched heading and keep all body elements, including nested headings.
+Each nonempty body is one result (a document in JSON). Empty bodies yield
+no results. Use `#{heading}` to return the heading as a paragraph with its
+inline formatting intact.
+
+Separate the part and the level with a semicolon in either order.
+For example, `#{2,4;body}` and `#{body ; 2,4}` are equivalent. You can
+pipe the result to another selector, just as with a whole section.
+
+```bash
+mdq '#{body} "Usage" | - ' README.md
+mdq '#{heading;2,} Installation' README.md
+```
 
 In any of the above, the text may be:
 

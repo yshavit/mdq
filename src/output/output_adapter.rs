@@ -7,21 +7,12 @@ use std::{fmt, io};
 #[derive(Copy, Clone, Default, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct MdWriter {
     options: MdWriterOptions,
-    omit_outer_section_headings: bool,
 }
 
 impl MdWriter {
     /// Creates a new [MdWriter] with the given options.
     pub fn with_options(options: MdWriterOptions) -> Self {
-        Self {
-            options,
-            omit_outer_section_headings: false,
-        }
-    }
-
-    pub(crate) fn omit_outer_section_headings(mut self) -> Self {
-        self.omit_outer_section_headings = true;
-        self
+        Self { options }
     }
 
     /// Writes the given nodes to the given writer.
@@ -34,7 +25,6 @@ impl MdWriter {
             &mut Output::new(IoAdapter(out), self.options.text_width),
             ctx,
             nodes,
-            self.omit_outer_section_headings,
         )
     }
 }
