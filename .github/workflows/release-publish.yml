@@ -31,6 +31,19 @@ jobs:
     outputs:
       pr-json: ${{ steps.pr-info.outputs.json }}
     steps:
+      - name: Validate version inputs
+        run: |
+          set -euo pipefail
+          semver_re='^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$'
+          if [[ ! "$RELEASE_VERSION" =~ $semver_re ]]; then
+            echo "::error title=invalid version::version must be valid semver, got: $RELEASE_VERSION"
+            exit 1
+          fi
+          if [[ ! "$NEXT_VERSION" =~ $semver_re ]]; then
+            echo "::error title=invalid version::next-version must be valid semver, got: $NEXT_VERSION"
+            exit 1
+          fi
+
       - name: Get PR Info
         id: pr-info
         run: |
@@ -127,7 +140,7 @@ jobs:
       - name: Update Cargo.toml
         run: |
           set -euo pipefail
-          sed -i 's/^version = ".*"/version = "${{ env.NEXT_VERSION }}"/' Cargo.toml
+          sed -i "s/^version = \".*\"/version = \"$NEXT_VERSION\"/" Cargo.toml
           cargo metadata >/dev/null
 
       - name: Configure git

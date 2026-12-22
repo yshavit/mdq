@@ -29,6 +29,19 @@ permissions:
   contents: write # don't actually need to write, but this lets us see draft releases
 
 jobs:
+  validate-inputs:
+    runs-on: ubuntu-latest
+    permissions: { }
+    steps:
+      - name: Validate version input
+        run: |
+          set -euo pipefail
+          semver_re='^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$'
+          if [[ ! "$VERSION" =~ $semver_re ]]; then
+            echo "::error title=invalid version::version must be valid semver, got: $VERSION"
+            exit 1
+          fi
+
   list-targets:
     uses: ./.github/workflows/list-targets.yml
 
@@ -52,19 +65,20 @@ jobs:
 
 
   full-coverage:
-    needs: list-targets
+    needs: [ validate-inputs, list-targets ]
     runs-on: ubuntu-latest
     steps:
 
       - name: Get asset names
         run: >
-          gh release -R ${{ github.repository }} view "$RELEASE_TAG" --json assets | jq -r '.assets | map(.name) | .[]'
+          gh release -R "$REPO_NAME" view "$RELEASE_TAG" --json assets | jq -r '.assets | map(.name) | .[]'
           | sort 
           | sed -E 's/\.(zip|tar\.gz)$//'
           | sort
           > from-release.txt
         env:
           GH_TOKEN: ${{ github.token }}
+          REPO_NAME: ${{ github.repository }}
 
       - name: Get target names
         run: <<<"$TARGET_NAMES" jq -r '.[] | "mdq-\(.)"' > from-list-targets.txt
@@ -76,19 +90,22 @@ jobs:
 
 
   unix-like:
-    needs: [ list-targets, dispatch-targets ]
+    needs: [ validate-inputs, list-targets, dispatch-targets ]
     strategy:
       matrix:
         target: ${{ fromJSON(needs.dispatch-targets.outputs.non-windows) }}
     runs-on: ${{ fromJSON(needs.list-targets.outputs.validate_by_target)[matrix.target] }}-latest
+    env:
+      TARGET: ${{ matrix.target }}
     steps:
       - name: Download tarball
-        run: gh release -R ${{ github.repository }} download "$RELEASE_TAG" -p mdq-${{ matrix.target }}.tar.gz
+        run: gh release -R "$REPO_NAME" download "$RELEASE_TAG" -p "mdq-${TARGET}.tar.gz"
         env:
           GH_TOKEN: ${{ github.token }}
+          REPO_NAME: ${{ github.repository }}
 
       - name: Expand
-        run: tar xzvf mdq-${{ matrix.target }}.tar.gz
+        run: tar xzvf "mdq-${TARGET}.tar.gz"
 
       - name: Run --version
         id: mdq-version
@@ -105,26 +122,29 @@ jobs:
 
 
   windows:
-    needs: [ list-targets, dispatch-targets ]
+    needs: [ validate-inputs, list-targets, dispatch-targets ]
     runs-on: ${{ fromJSON(needs.list-targets.outputs.validate_by_target)[matrix.target] }}-latest
     strategy:
       matrix:
         target: ${{ fromJSON(needs.dispatch-targets.outputs.windows) }}
+    env:
+      TARGET: ${{ matrix.target }}
     steps:
 
       - name: Download zip
-        run: gh release -R ${{ github.repository }} download ${{ env.RELEASE_TAG}} -p mdq-${{ matrix.target }}.zip
+        run: gh release -R "$env:REPO_NAME" download "$env:RELEASE_TAG" -p "mdq-${env:TARGET}.zip"
         env:
           GH_TOKEN: ${{ github.token }}
+          REPO_NAME: ${{ github.repository }}
 
       - name: Expand
-        run: Expand-Archive mdq-${{ matrix.target }}.zip
+        run: Expand-Archive "mdq-${env:TARGET}.zip"
 
       # Use JSON, because base64 is a pain in powershell
       - name: Run --version
         id: mdq-version
         run: |
-          $version_json = .\mdq-${{ matrix.target }}\mdq.exe --version | ConvertTo-Json
+          $version_json = & ".\mdq-${env:TARGET}\mdq.exe" --version | ConvertTo-Json
           echo "version_json=$version_json" > $env:GITHUB_OUTPUT
 
       - name: Verify version
@@ -139,17 +159,21 @@ jobs:
           ACTUAL: ${{ steps.mdq-version.outputs.version_json }}
 
   docker:
+    needs: validate-inputs
     runs-on: ubuntu-latest
     permissions: { }
     steps:
       - name: Calculate tag
         id: tag
         run: |
+          set -euo pipefail
           tag="${VERSION}"
-          if [[ ${{ inputs.docker-rc }} == true ]]; then
+          if [[ "$DOCKER_RC" == true ]]; then
             tag="${VERSION}-rc"
           fi
           echo "id=$tag" >> "$GITHUB_OUTPUT"
+        env:
+          DOCKER_RC: ${{ inputs.docker-rc }}
 
       - name: Pull tag
         run: docker pull "yshavit/mdq:$DOCKER_TAG"
@@ -172,24 +196,40 @@ jobs:
 
 
   attestations:
+    needs: validate-inputs
     runs-on: ubuntu-latest
     steps:
-      - name: Download zip
-        run: gh release -R ${{ github.repository }} download "$RELEASE_TAG"
+      - name: Download assets
+        run: gh release -R "$REPO_NAME" download "$RELEASE_TAG"
         env:
           GH_TOKEN: ${{ github.token }}
+          REPO_NAME: ${{ github.repository }}
 
       - name: Attestations
         run: |
           set -euo pipefail
-          for z_file in *.zip; do
-            echo "::group::$z_file"
-            z_dir="${z_file}.dir"
-            mkdir "$z_dir"
-            unzip "$z_file" -d "$z_dir"
-            echo "Will verify: " "$z_dir"/*
-            gh attestation verify -o ${{ github.repository_owner }} "$z_dir"/*
+          for archive in *.zip *.tar.gz; do
+            echo "::group::$archive"
+            extract_dir="${archive}.dir"
+            mkdir "$extract_dir"
+            case "$archive" in
+              *.zip)
+                unzip "$archive" -d "$extract_dir"
+                ;;
+              *.tar.gz)
+                tar -xzf "$archive" -C "$extract_dir"
+                ;;
+              *)
+                echo "::error::Unexpected archive format: $archive"
+                exit 1
+                ;;
+            esac
+            echo "Will verify:" "$extract_dir"/*
+            for bin in "$extract_dir"/*; do
+              gh attestation verify -o "$REPO_OWNER" "$bin"
+            done
             echo '::endgroup::'
           done
         env:
           GH_TOKEN: ${{ github.token }}
+          REPO_OWNER: ${{ github.repository_owner }}

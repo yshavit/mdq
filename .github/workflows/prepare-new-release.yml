@@ -37,6 +37,21 @@ jobs:
 
     steps:
 
+      - name: Validate version inputs
+        run: |
+          set -euo pipefail
+          semver_re='^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$'
+          if [[ ! "$RELEASE_VERSION" =~ $semver_re ]]; then
+            echo "::error title=invalid version::version_to_release must be valid semver, got: $RELEASE_VERSION"
+            exit 1
+          fi
+          if [[ ! "$VERIFY_VERSION" =~ $semver_re ]]; then
+            echo "::error title=invalid version::base_ref_version must be valid semver, got: $VERIFY_VERSION"
+            exit 1
+          fi
+        env:
+          VERIFY_VERSION: ${{ github.event.inputs.base_ref_version }}
+
       - name: Configure git
         run: |
           set -euo pipefail
@@ -70,7 +85,7 @@ jobs:
       - name: Update Cargo.toml
         run: |
           set -euo pipefail
-          sed -i 's/^version = ".*"/version = "${{ env.RELEASE_VERSION }}"/' Cargo.toml
+          sed -i "s/^version = \".*\"/version = \"$RELEASE_VERSION\"/" Cargo.toml
           cargo metadata >/dev/null
 
       - name: Commit change
@@ -94,7 +109,8 @@ jobs:
       id-token: write
       attestations: write
       contents: write
-    secrets: inherit
+    secrets:
+      DOCKERHUB_PAT: ${{ secrets.DOCKERHUB_PAT }}
     with:
       branch_name: "pending-releases/${{ github.event.inputs.version_to_release }}"
       target_branch_name: ${{ github.event.inputs.base_ref }}
