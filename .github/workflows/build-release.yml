@@ -24,6 +24,9 @@ on:
         description: The branch to build against
         required: true
         type: string
+    secrets:
+      DOCKERHUB_PAT:
+        required: false
 
 env:
   CARGO_TERM_COLOR: always

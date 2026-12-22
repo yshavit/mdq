@@ -21,14 +21,19 @@ on:
         description: "The branch that will be merged into; if not provided, will fetch from branch_name's base"
         type: string
         required: false
+    secrets:
+      DOCKERHUB_PAT:
+        required: true
 
 permissions:
-  contents: write # needed for viewing and uploading to the draft release
+  contents: read
 
 jobs:
 
   validate:
-    if: startsWith(inputs.branch_name || github.head_ref, 'pending-releases/')
+    if: startsWith(inputs.branch_name || github.head_ref, 'pending-releases/') && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+    permissions:
+      contents: write # needed to view draft releases
     env:
       GH_TOKEN: ${{ github.token }}
       BRANCH_NAME: ${{ inputs.branch_name || github.head_ref }}
@@ -93,13 +98,16 @@ jobs:
       id-token: write
       attestations: write
     uses: ./.github/workflows/build-release.yml
-    secrets: inherit
+    secrets:
+      DOCKERHUB_PAT: ${{ secrets.DOCKERHUB_PAT }}
     with:
       docker-tag-type: rc
       branch_name: ${{ needs.validate.outputs.branch_name }}
 
   upload:
     needs: [ build, validate ]
+    permissions:
+      contents: write
     runs-on: ubuntu-latest
     env:
       GH_TOKEN: ${{ github.token }}
