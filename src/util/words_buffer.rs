@@ -39,12 +39,13 @@ impl WordBoundaryRestore {
 
 impl WordsBuffer {
     pub(crate) fn new(line_length: usize) -> Self {
+        const MAX_INITIAL_CAPACITY: usize = 1024;
         Self {
             line_length,
 
             boundary: WordBoundary::AnyWhitespace,
 
-            pending_word: String::with_capacity(line_length),
+            pending_word: String::with_capacity(line_length.min(MAX_INITIAL_CAPACITY)),
             chars_written_to_line: 0,
             writing_first_word: true,
             shorten_current_line_by: 0,
@@ -251,6 +252,16 @@ mod tests {
                 wbh.push_str("a hello b");
             }),
             "a\nhello\nb"
+        );
+    }
+
+    #[test]
+    fn huge_line_length_does_not_oom() {
+        assert_eq!(
+            WbHelper::build(usize::MAX, |wbh| {
+                wbh.push_str("hello world");
+            }),
+            "hello world"
         );
     }
 
