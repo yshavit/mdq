@@ -37,6 +37,11 @@ impl WordBoundaryRestore {
     }
 }
 
+/// Upper bound on how much [WordsBuffer::new] pre-allocates for its pending word. The buffer still grows as needed, so
+/// this only caps the up-front allocation; without it, a huge line length (e.g. `--wrap-width 18446744073709551615`)
+/// would abort with a capacity overflow or OOM before any input was read.
+const MAX_INITIAL_WORD_CAPACITY: usize = 1024;
+
 impl WordsBuffer {
     pub(crate) fn new(line_length: usize) -> Self {
         Self {
@@ -44,7 +49,7 @@ impl WordsBuffer {
 
             boundary: WordBoundary::AnyWhitespace,
 
-            pending_word: String::with_capacity(line_length),
+            pending_word: String::with_capacity(line_length.min(MAX_INITIAL_WORD_CAPACITY)),
             chars_written_to_line: 0,
             writing_first_word: true,
             shorten_current_line_by: 0,
@@ -251,6 +256,16 @@ mod tests {
                 wbh.push_str("a hello b");
             }),
             "a\nhello\nb"
+        );
+    }
+
+    #[test]
+    fn huge_line_length_does_not_preallocate() {
+        assert_eq!(
+            WbHelper::build(usize::MAX, |wbh| {
+                wbh.push_str("hello world");
+            }),
+            "hello world"
         );
     }
 
