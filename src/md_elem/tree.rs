@@ -1980,8 +1980,6 @@ impl<'a> Lookups<'a> {
     }
 
     fn build_lookups(&mut self, node: &mdast::Node, read_opts: &ReadOptions) -> Result<(), InvalidMd> {
-        let x = format!("{node:?}");
-        let _ = x;
         match node {
             mdast::Node::FootnoteDefinition(def) => {
                 Self::add_ref(&mut self.footnote_definitions, &def.identifier, def.clone(), read_opts)
