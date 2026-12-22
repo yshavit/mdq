@@ -21,12 +21,16 @@ explicit_space = !{ " " } // making this a rule lets us have nicer error message
 
 select_section =  { section_start ~ PUSH_LITERAL("|") ~ #title = string }
 section_start  = ${ "#" ~ section_opts? ~ selector_delim }
-section_opts   = ${
-    "{"
-    ~ #level_min = section_num?
-    ~ #level_comma = section_comma?
-    ~ #level_max = section_num?
-    ~ "}"
+section_opts = !{
+    "{" ~ (
+        section_part ~ (";" ~ section_levels)?
+      | section_levels ~ (";" ~ section_part)?
+    )? ~ "}"
+}
+section_part = @{ "body" | "heading" }
+section_levels = ${
+    (#level_min = section_num ~ (#level_comma = section_comma ~ #level_max = section_num?)?)
+  | (#level_comma = section_comma ~ #level_max = section_num?)
 }
 section_num = @{ ('0' .. '9')+ }
 section_comma = @{ "," }

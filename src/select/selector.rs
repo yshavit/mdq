@@ -36,10 +36,22 @@ impl ListItemMatcher {
     }
 }
 
+/// The part of each matching section to return.
+#[derive(Copy, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum SectionPart {
+    /// The heading and its body.
+    Whole,
+    /// The body as a document, including any nested sections.
+    Body,
+    /// The heading's inline content as a paragraph.
+    Heading,
+}
+
 /// matcher for [`Selector::Section`]
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[non_exhaustive]
 pub struct SectionMatcher {
+    pub part: SectionPart,
     pub title: MatchReplace,
     /// The minimum level to match, inclusive. In other words, matches sections whose `h<n>` has $n ≥ level_min$.
     ///
@@ -59,6 +71,7 @@ impl SectionMatcher {
     /// Create a section matcher with optional inclusive level bounds.
     pub fn new(title: MatchReplace, level_min: Option<u8>, level_max: Option<u8>) -> Self {
         Self {
+            part: SectionPart::Whole,
             title,
             level_min,
             level_max,

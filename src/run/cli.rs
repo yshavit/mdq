@@ -172,7 +172,9 @@ create_options_structs! {
         /// This defaults to true for Markdown output, and false for plain text output.
         add_breaks,
 
-        /// The selectors string
+        /// The selectors string. Use # for a whole section, #{body} to keep its body and nested headings,
+        /// or #{heading} for the heading as a paragraph. Combine either part with a level or range
+        /// using a semicolon, as in #{2,4;body} or #{heading;2}.
         selectors,
 
         /// An optional list of Markdown files to parse, by path. If not provided, standard input will be used.

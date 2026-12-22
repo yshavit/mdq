@@ -67,6 +67,8 @@ impl Query {
                 Rule::select_section | Rule::section_start => "_#_",
                 Rule::section_num => "digit 1 - 6",
                 Rule::section_opts => "section options",
+                Rule::section_part => "_body_ or _heading_",
+                Rule::section_levels => "heading level or range",
                 Rule::section_comma => "_,_",
                 Rule::select_list_item | Rule::list_start => "_-_ or _1._",
                 Rule::list_ordered => "_-_",
