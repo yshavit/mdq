@@ -29,6 +29,9 @@ pub enum Error {
 
     /// An error occurred during selection processing.
     SelectionError(SelectError),
+
+    /// Couldn't write output.
+    OutputWriteError(io::Error),
 }
 
 impl std::error::Error for Error {}
@@ -112,6 +115,17 @@ impl Display for Error {
             Error::SelectionError(err) => {
                 writeln!(f, "Selection error:")?;
                 writeln!(f, "{err}")
+            }
+            Error::OutputWriteError(err) => {
+                #[cfg(test)]
+                {
+                    writeln!(f, "{err} while writing output")?
+                }
+                #[cfg(not(test))]
+                {
+                    writeln!(f, "{} while writing output", err.kind())?
+                }
+                Ok(())
             }
         }
     }
@@ -214,8 +228,11 @@ fn run_or_error(cli: &RunOptions, os: &mut impl OsFacade) -> Result<bool, Error>
             }
             OutputFormat::Json => {
                 let inline_options = md_options.inline_options;
-                serde_json::to_writer(&mut stdout, &SerializableMd::new(&pipeline_nodes, &ctx, inline_options))
-                    .unwrap();
+                match serde_json::to_writer(&mut stdout, &SerializableMd::new(&pipeline_nodes, &ctx, inline_options)) {
+                    Ok(()) => {}
+                    Err(err) if err.io_error_kind() == Some(io::ErrorKind::BrokenPipe) => {}
+                    Err(err) => return Err(Error::OutputWriteError(err.into())),
+                }
             }
             OutputFormat::Plain => {
                 output::PlainWriter::with_options(output::PlainWriterOptions {
@@ -227,4 +244,102 @@ fn run_or_error(cli: &RunOptions, os: &mut impl OsFacade) -> Result<bool, Error>
     }
 
     Ok(found_any)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::ErrorKind;
+
+    struct FailingWriter {
+        kind: ErrorKind,
+    }
+
+    impl Write for FailingWriter {
+        fn write(&mut self, _buf: &[u8]) -> io::Result<usize> {
+            Err(io::Error::new(self.kind, "boom"))
+        }
+
+        fn flush(&mut self) -> io::Result<()> {
+            Ok(())
+        }
+    }
+
+    struct MockOs {
+        stdin: &'static str,
+        error_kind: ErrorKind,
+        errors: Vec<Error>,
+    }
+
+    impl OsFacade for MockOs {
+        fn read_stdin(&self) -> io::Result<String> {
+            Ok(self.stdin.to_string())
+        }
+
+        fn read_file(&self, path: &str) -> io::Result<String> {
+            Err(io::Error::new(ErrorKind::NotFound, path))
+        }
+
+        fn stdout(&mut self) -> impl Write {
+            FailingWriter { kind: self.error_kind }
+        }
+
+        fn write_error(&mut self, err: Error) {
+            self.errors.push(err);
+        }
+    }
+
+    fn json_options(selectors: &str) -> RunOptions {
+        RunOptions {
+            selectors: selectors.to_string(),
+            output: OutputFormat::Json,
+            ..RunOptions::default()
+        }
+    }
+
+    #[test]
+    fn json_output_broken_pipe_is_ignored() {
+        let mut os = MockOs {
+            stdin: "- item\n",
+            error_kind: ErrorKind::BrokenPipe,
+            errors: Vec::new(),
+        };
+
+        let found_any = run(&json_options("-"), &mut os);
+
+        assert!(found_any);
+        assert!(os.errors.is_empty());
+    }
+
+    #[test]
+    fn json_output_broken_pipe_preserves_not_found_return() {
+        let mut os = MockOs {
+            stdin: "- item\n",
+            error_kind: ErrorKind::BrokenPipe,
+            errors: Vec::new(),
+        };
+
+        let found_any = run(&json_options("# missing"), &mut os);
+
+        assert!(!found_any);
+        assert!(os.errors.is_empty());
+    }
+
+    #[test]
+    fn json_output_other_io_error_is_reported() {
+        let mut os = MockOs {
+            stdin: "- item\n",
+            error_kind: ErrorKind::PermissionDenied,
+            errors: Vec::new(),
+        };
+
+        let found_any = run(&json_options("-"), &mut os);
+
+        assert!(!found_any);
+        assert_eq!(os.errors.len(), 1);
+        assert!(matches!(
+            &os.errors[0],
+            Error::OutputWriteError(err) if err.kind() == ErrorKind::PermissionDenied
+        ));
+    }
 }
