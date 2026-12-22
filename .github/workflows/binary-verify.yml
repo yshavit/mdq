@@ -174,7 +174,7 @@ jobs:
   attestations:
     runs-on: ubuntu-latest
     steps:
-      - name: Download zip
+      - name: Download assets
         run: gh release -R ${{ github.repository }} download "$RELEASE_TAG"
         env:
           GH_TOKEN: ${{ github.token }}
@@ -182,13 +182,26 @@ jobs:
       - name: Attestations
         run: |
           set -euo pipefail
-          for z_file in *.zip; do
-            echo "::group::$z_file"
-            z_dir="${z_file}.dir"
-            mkdir "$z_dir"
-            unzip "$z_file" -d "$z_dir"
-            echo "Will verify: " "$z_dir"/*
-            gh attestation verify -o ${{ github.repository_owner }} "$z_dir"/*
+          for archive in *.zip *.tar.gz; do
+            echo "::group::$archive"
+            extract_dir="${archive}.dir"
+            mkdir "$extract_dir"
+            case "$archive" in
+              *.zip)
+                unzip "$archive" -d "$extract_dir"
+                ;;
+              *.tar.gz)
+                tar -xzf "$archive" -C "$extract_dir"
+                ;;
+              *)
+                echo "::error::Unexpected archive format: $archive"
+                exit 1
+                ;;
+            esac
+            echo "Will verify:" "$extract_dir"/*
+            for bin in "$extract_dir"/*; do
+              gh attestation verify -o ${{ github.repository_owner }} "$bin"
+            done
             echo '::endgroup::'
           done
         env:
