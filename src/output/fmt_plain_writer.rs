@@ -74,16 +74,18 @@ impl<W: Write> Write for NewlineCollapser<W> {
                 }
                 Some(n) => {
                     // The first byte isn't a newline, so even if we had just written a newline previously, we can
-                    // always just write out that first char. Keep writing until n. If we wrote n bytes, then we wrote
-                    // the newline; otherwise, we didn't.
+                    // always just write out that first char. Keep writing until n. If we wrote n bytes, then we
+                    // buffer the newline; otherwise, return the partial count so the caller retries at the next byte.
                     self.flush_newlines()?;
                     let underlying_wrote_n = self.underlying.write(&remaining[..n])?;
                     wrote += underlying_wrote_n;
                     if underlying_wrote_n == n {
                         self.increment_newline_stretch();
                         wrote += 1;
+                        remaining = &remaining[n + 1..];
+                    } else {
+                        break;
                     }
-                    remaining = &remaining[underlying_wrote_n + 1..];
                 }
             }
         }
@@ -133,6 +135,66 @@ mod test {
     #[test]
     fn trailing_newlines_always_trimmed() {
         check(3, ["A\n\n\n\n\n"], "A");
+    }
+
+    #[test]
+    fn short_write_does_not_skip_bytes() {
+        let mut collapser = NewlineCollapser::new(ShortWriter::new(1), 1);
+        collapser.write_all(b"abc\ndef\n\nghi").unwrap();
+        let actual = String::from_utf8(collapser.take_underlying().buf).unwrap();
+        assert_eq!(actual, "abc\ndef\nghi");
+    }
+
+    #[test]
+    fn short_write_returns_partial_count_and_preserves_pending_newline() {
+        let mut collapser = NewlineCollapser::new(ShortWriter::new(2), 1);
+        let first = collapser.write(b"abc\n").unwrap();
+        assert_eq!(first, 2);
+        assert_eq!(collapser.underlying.buf, b"ab");
+        assert!(!collapser.have_pending_newlines());
+
+        let second = collapser.write(b"c\n").unwrap();
+        assert_eq!(second, 2);
+        assert_eq!(collapser.underlying.buf, b"abc");
+        assert!(collapser.have_pending_newlines());
+
+        collapser.write_all(b"def").unwrap();
+        let actual = String::from_utf8(collapser.take_underlying().buf).unwrap();
+        assert_eq!(actual, "abc\ndef");
+    }
+
+    #[test]
+    fn zero_byte_write_stops_without_skipping() {
+        let mut collapser = NewlineCollapser::new(ShortWriter::new(0), 1);
+        let wrote = collapser.write(b"abc\ndef").unwrap();
+        assert_eq!(wrote, 0);
+        assert!(collapser.underlying.buf.is_empty());
+    }
+
+    struct ShortWriter {
+        buf: Vec<u8>,
+        max_per_write: usize,
+    }
+
+    impl ShortWriter {
+        fn new(max_per_write: usize) -> Self {
+            Self {
+                buf: Vec::new(),
+                max_per_write,
+            }
+        }
+    }
+
+    impl Write for ShortWriter {
+        fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+            let n = buf.len().min(self.max_per_write);
+            self.buf.extend_from_slice(&buf[..n]);
+            Ok(n)
+        }
+
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
     }
 
     fn check<const N: usize>(max_newlines: usize, inputs: [&str; N], expect: &str) {
