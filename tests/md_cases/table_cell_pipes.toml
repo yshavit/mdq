@@ -1,0 +1,27 @@
+[given]
+md = '''
+| syntax \| name    | example              |
+|-------------------|----------------------|
+| plain             | a \| b               |
+| code              | `x\|y`               |
+| strong            | **a\|b**             |
+| link              | [a\|b](u\|v "t\|t")  |
+| already backslash | a \\\| b             |
+| html              | <span x="\|">h</span> |
+'''
+
+[chained]
+needed = false
+
+
+[expect."pipes are escaped"]
+cli_args = ["--link-format", "inline", ""]
+output = '''
+| syntax \| name    | example               |
+|-------------------|-----------------------|
+| plain             | a \| b                |
+| code              | `x\|y`                |
+| strong            | **a\|b**              |
+| link              | [a\|b](u\|v "t\|t")   |
+| already backslash | a \| b                |
+| html              | <span x="\|">h</span> |'''
