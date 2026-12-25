@@ -172,17 +172,17 @@ impl StringMatcher {
             }
             MdElem::Inline(inline) => {
                 let mut replaced = self.match_replace_inlines(vec![inline])?;
-                let replaced_inline = replaced
-                    .item
-                    .pop()
-                    .expect("while taking first element from replacement");
-                assert!(
-                    replaced.item.is_empty(),
-                    "unexpected extra element(s) after replacing inlines: {:?}",
-                    replaced.item
-                );
+                let item = match replaced.item.len() {
+                    // A replacement can remove all of the inline's text, which leaves no inline at all.
+                    0 => MdElem::Inline(Inline::Text(Text {
+                        variant: TextVariant::Plain,
+                        value: String::new(),
+                    })),
+                    1 => MdElem::Inline(replaced.item.pop().expect("one element")),
+                    _ => MdElem::Doc(replaced.item.into_iter().map(MdElem::Inline).collect()),
+                };
                 Ok(Replaced {
-                    item: MdElem::Inline(replaced_inline),
+                    item,
                     matched_any: replaced.matched_any,
                 })
             }
@@ -489,6 +489,48 @@ mod test {
         assert!(matcher.matches("foobar").unwrap());
         assert!(!matcher.matches("foo").unwrap());
         assert!(!matcher.matches("foobaz").unwrap());
+    }
+
+    #[test]
+    fn replace_standalone_inline_with_empty_text() {
+        let matcher = StringMatcher {
+            re: re("abc"),
+            replacement: Some(String::new()),
+        };
+        let node = MdElem::Inline(Inline::Text(Text {
+            variant: TextVariant::Plain,
+            value: "abc".to_string(),
+        }));
+        let replaced = matcher.match_replace_any(vec![node]).unwrap();
+        assert!(replaced.matched_any);
+        assert_eq!(
+            replaced.item,
+            vec![MdElem::Inline(Inline::Text(Text {
+                variant: TextVariant::Plain,
+                value: String::new(),
+            }))]
+        );
+    }
+
+    #[test]
+    fn replace_standalone_inline_keeps_one_inline() {
+        let matcher = StringMatcher {
+            re: re("b"),
+            replacement: Some("B".to_string()),
+        };
+        let node = MdElem::Inline(Inline::Text(Text {
+            variant: TextVariant::Plain,
+            value: "abc".to_string(),
+        }));
+        let replaced = matcher.match_replace_any(vec![node]).unwrap();
+        assert!(replaced.matched_any);
+        assert_eq!(
+            replaced.item,
+            vec![MdElem::Inline(Inline::Text(Text {
+                variant: TextVariant::Plain,
+                value: "aBc".to_string(),
+            }))]
+        );
     }
 
     fn parse_and_check_with(
