@@ -1,5 +1,6 @@
 use crate::md_elem::elem::*;
 use crate::md_elem::*;
+use crate::output::escape::InlinesPosition;
 use crate::output::fmt_md_inlines::{InlineElemOptions, MdInlinesWriter};
 use crate::output::link_transform::LinkLabel;
 use crate::util::output::{Block, Output, SimpleWrite};
@@ -105,6 +106,7 @@ where
         ctx,
         opts: options,
         prev_was_thematic_break: false,
+        prev_was_checkbox: false,
         inlines_writer: &mut MdInlinesWriter::new(ctx, options.inline_options, nodes),
     };
     let nodes_count = writer_state.write_md(out, nodes.iter(), true);
@@ -122,6 +124,7 @@ struct MdWriterState<'s, 'md> {
     ctx: &'md MdContext,
     opts: MdWriterOptions,
     prev_was_thematic_break: bool,
+    prev_was_checkbox: bool,
     inlines_writer: &'s mut MdInlinesWriter<'md>,
 }
 
@@ -160,6 +163,7 @@ impl<'md> MdWriterState<'_, 'md> {
     {
         let prev_was_thematic_break = self.prev_was_thematic_break;
         self.prev_was_thematic_break = false;
+        let prev_was_checkbox = std::mem::take(&mut self.prev_was_checkbox);
 
         match node_ref {
             MdElem::Doc(items) => {
@@ -168,7 +172,7 @@ impl<'md> MdWriterState<'_, 'md> {
             MdElem::Section(Section { depth, title, body }) => {
                 out.with_block(Block::Plain, |out| {
                     out.without_wrapping(|out| {
-                        let title_text = self.line_to_string(title);
+                        let title_text = self.line_to_string(title, InlinesPosition::Heading);
                         // ATX headings end at the first newline. Use Setext for multiline titles.
                         if matches!(*depth, 1 | 2) && title_text.contains('\n') {
                             out.write_str(&title_text);
@@ -198,11 +202,20 @@ impl<'md> MdWriterState<'_, 'md> {
                 self.prev_was_thematic_break = true;
             }
             MdElem::CodeBlock(block) => self.write_code_block(out, block),
-            MdElem::Paragraph(para) => self.write_paragraph(out, para),
+            MdElem::Paragraph(para) => {
+                let position = if prev_was_checkbox {
+                    InlinesPosition::ParagraphAfterCheckbox
+                } else {
+                    InlinesPosition::Paragraph
+                };
+                self.write_paragraph(out, para, position)
+            }
             MdElem::BlockQuote(block) => self.write_block_quote(out, block),
             MdElem::List(list) => self.write_list(out, list),
             MdElem::Table(table) => self.write_table(out, table),
-            MdElem::Inline(inline) => self.inlines_writer.write_inline_element(out, inline),
+            MdElem::Inline(inline) => self
+                .inlines_writer
+                .write_line(out, [inline], InlinesPosition::Paragraph),
             MdElem::BlockHtml(html) => out.with_block(Block::Plain, |out| {
                 out.write_str(&html.value);
             }),
@@ -223,9 +236,14 @@ impl<'md> MdWriterState<'_, 'md> {
         self.write_definitions(out, which_defs_to_write, false);
     }
 
-    fn write_paragraph<W: SimpleWrite>(&mut self, out: &mut Output<W>, paragraph: &'md Paragraph) {
+    fn write_paragraph<W: SimpleWrite>(
+        &mut self,
+        out: &mut Output<W>,
+        paragraph: &'md Paragraph,
+        position: InlinesPosition,
+    ) {
         out.with_block(Block::Plain, |out| {
-            self.inlines_writer.write_line(out, &paragraph.body);
+            self.inlines_writer.write_line(out, &paragraph.body, position);
         });
     }
 
@@ -271,7 +289,7 @@ impl<'md> MdWriterState<'_, 'md> {
         for row in rows {
             let mut col_strs = Vec::with_capacity(row.len());
             for (idx, cell) in row.iter().enumerate() {
-                let col_str = escape_pipes(self.line_to_string(cell));
+                let col_str = escape_pipes(self.line_to_string(cell, InlinesPosition::TableCell));
                 // Extend the row_sizes if needed. This happens if we had fewer alignments than columns in any
                 // row. I'm not sure if that's possible, but it's easy to guard against.
                 while column_widths.len() <= idx {
@@ -457,10 +475,12 @@ impl<'md> MdWriterState<'_, 'md> {
             std::fmt::Write::write_str(&mut counting_writer, "] ").unwrap();
         }
         let count = counting_writer.count();
+        self.prev_was_checkbox = item.checked.is_some();
         out.with_block(Block::Indent(count), |out| {
             let body = &item.item;
             self.write_md(out, body.iter(), false);
         });
+        self.prev_was_checkbox = false; // in case the item was empty
     }
 
     fn write_definitions<W>(&mut self, out: &mut Output<W>, which: DefinitionsToWrite, add_break: bool)
@@ -504,7 +524,7 @@ impl<'md> MdWriterState<'_, 'md> {
                     out.write_char('[');
                     match link_ref {
                         LinkLabel::Text(identifier) => out.write_str(identifier.deref()),
-                        LinkLabel::Inline(text) => self.inlines_writer.write_line(out, text),
+                        LinkLabel::Inline(text) => self.inlines_writer.write_line(out, text, InlinesPosition::LinkText),
                     }
                     out.without_wrapping(|out| {
                         out.write_str("]: ");
@@ -530,9 +550,9 @@ impl<'md> MdWriterState<'_, 'md> {
         });
     }
 
-    fn line_to_string(&mut self, line: &'md [Inline]) -> String {
+    fn line_to_string(&mut self, line: &'md [Inline], position: InlinesPosition) -> String {
         let mut out = Output::without_text_wrapping(String::with_capacity(line.len() * 10)); // rough guess
-        self.inlines_writer.write_line(&mut out, line);
+        self.inlines_writer.write_line(&mut out, line, position);
         out.take_underlying().unwrap()
     }
 }

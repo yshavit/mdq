@@ -1,5 +1,6 @@
 use crate::md_elem::elem::*;
 use crate::md_elem::*;
+use crate::output::escape::{escape_texts, InlinesPosition};
 use crate::output::footnote_transform::FootnoteTransformer;
 use crate::output::link_transform::{LinkLabel, LinkTransform, LinkTransformer};
 use crate::util::output::{Output, SimpleWrite};
@@ -118,45 +119,47 @@ impl<'md> MdInlinesWriter<'md> {
         result
     }
 
-    pub(crate) fn write_line<I, W>(&mut self, out: &mut Output<W>, elems: I)
+    pub(crate) fn write_line<I, W>(&mut self, out: &mut Output<W>, elems: I, position: InlinesPosition)
     where
-        I: IntoIterator<Item = &'md Inline>,
+        I: IntoIterator<Item = &'md Inline> + Clone,
         W: SimpleWrite,
     {
+        let mut escaped_texts = escape_texts(elems.clone(), position).into_iter();
         for elem in elems {
-            self.write_inline_element(out, elem);
+            self.write_inline_element(out, elem, &mut escaped_texts);
         }
     }
 
-    pub(crate) fn write_inline_element<W>(&mut self, out: &mut Output<W>, elem: &'md Inline)
-    where
+    /// Writes a single element. The `escaped_texts` are for each [`TextVariant::Plain`] in it, as per [`escape_texts`].
+    fn write_inline_element<W>(
+        &mut self,
+        out: &mut Output<W>,
+        elem: &'md Inline,
+        escaped_texts: &mut impl Iterator<Item = String>,
+    ) where
         W: SimpleWrite,
     {
         match elem {
             Inline::Span(Span { variant, children }) => {
-                let surround = match variant {
-                    SpanVariant::Delete => "~~",
-                    SpanVariant::Emphasis => "_",
-                    SpanVariant::Strong => "**",
-                };
+                let surround = span_delimiter(*variant);
                 out.write_str(surround);
-                self.write_line(out, children);
+                for child in children {
+                    self.write_inline_element(out, child, escaped_texts);
+                }
                 out.write_str(surround);
+            }
+            Inline::Text(Text {
+                variant: TextVariant::Plain,
+                value,
+            }) => {
+                let escaped = escaped_texts.next();
+                out.write_str(escaped.as_ref().unwrap_or(value));
             }
             Inline::Text(Text { variant, value }) => {
                 let (surround_ch, surround_space) = match variant {
-                    TextVariant::Plain => (Cow::Borrowed(""), false),
+                    TextVariant::Plain | TextVariant::InlineHtml => (Cow::Borrowed(""), false),
                     TextVariant::Math => (Cow::Borrowed("$"), false),
-                    TextVariant::InlineHtml => (Cow::Borrowed(""), false),
-                    TextVariant::Code => {
-                        let backticks_info = BackticksInfo::from(value);
-                        let surround_ch = if backticks_info.count == 0 {
-                            Cow::Borrowed("`")
-                        } else {
-                            Cow::Owned("`".repeat(backticks_info.count + 1))
-                        };
-                        (surround_ch, backticks_info.at_either_end)
-                    }
+                    TextVariant::Code => (code_delimiter(value), BackticksInfo::from(value.as_str()).at_either_end),
                 };
                 out.write_str(&surround_ch);
                 if surround_space {
@@ -301,7 +304,7 @@ impl<'md> MdInlinesWriter<'md> {
                     // So we may as well just do it once.
                     // This could be output a bit nicer: see #183.
                     let mut sub_out = Output::without_text_wrapping(String::with_capacity(64));
-                    self.write_line(&mut sub_out, *text);
+                    self.write_line(&mut sub_out, *text, InlinesPosition::LinkText);
                     let as_string = sub_out.take_underlying().unwrap();
                     self.write_link_descriptions(out, &as_string);
                 }
@@ -360,9 +363,13 @@ impl<'md> MdInlinesWriter<'md> {
         let mut unbalanced_opening_brackets = Vec::new();
         let mut unbalanced_closing_brackets = Vec::new();
 
-        // Detect unbalanced square brackets, store positions.
+        // Detect unbalanced square brackets, store positions. Ones that are already escaped don't count.
+        let mut is_escaped = false;
         description.chars().enumerate().for_each(|(index, ch)| {
+            let was_escaped = is_escaped;
+            is_escaped = ch == '\\' && !was_escaped;
             match ch {
+                _ if was_escaped => {}
                 '[' => {
                     unbalanced_opening_brackets.push(index);
                 }
@@ -421,13 +428,28 @@ impl<'md> MdInlinesWriter<'md> {
     }
 }
 
+pub(crate) fn span_delimiter(variant: SpanVariant) -> &'static str {
+    match variant {
+        SpanVariant::Delete => "~~",
+        SpanVariant::Emphasis => "_",
+        SpanVariant::Strong => "**",
+    }
+}
+
+pub(crate) fn code_delimiter(code: &str) -> Cow<'static, str> {
+    match BackticksInfo::from(code).count {
+        0 => Cow::Borrowed("`"),
+        count => Cow::Owned("`".repeat(count + 1)),
+    }
+}
+
 struct BackticksInfo {
     count: usize,
     at_either_end: bool,
 }
 
-impl From<&String> for BackticksInfo {
-    fn from(s: &String) -> Self {
+impl From<&str> for BackticksInfo {
+    fn from(s: &str) -> Self {
         let mut overall_max = 0;
         let mut current_stretch = 0;
         for c in s.chars() {
@@ -794,7 +816,7 @@ mod tests {
                     reference: LinkReference::Inline,
                 },
             });
-            writer.write_inline_element(&mut output, &link);
+            writer.write_line(&mut output, [&link], InlinesPosition::Paragraph);
 
             assert_eq!(
                 output.take_underlying().unwrap(),
@@ -817,7 +839,11 @@ mod tests {
             &[],
         );
         let start = Inline::Footnote("0".into());
-        writer.write_inline_element(&mut Output::without_text_wrapping(String::new()), &start);
+        writer.write_line(
+            &mut Output::without_text_wrapping(String::new()),
+            [&start],
+            InlinesPosition::Paragraph,
+        );
 
         assert_eq!(writer.count_pending_footnotes(), 20_001);
         assert_eq!(writer.count_pending_links(), 1);
@@ -834,7 +860,11 @@ mod tests {
             .with("2", body);
         let mut writer = MdInlinesWriter::new(&ctx, InlineElemOptions::default(), &[]);
         let start = Inline::Footnote("1".into());
-        writer.write_inline_element(&mut Output::without_text_wrapping(String::new()), &start);
+        writer.write_line(
+            &mut Output::without_text_wrapping(String::new()),
+            [&start],
+            InlinesPosition::Paragraph,
+        );
 
         let links = writer.drain_pending_links();
         let urls: Vec<_> = links.iter().map(|(_, link)| link.url).collect();
@@ -854,7 +884,7 @@ mod tests {
             },
             &[], // don't need to care about the nodes here
         );
-        writer.write_inline_element(&mut output, orig);
+        writer.write_line(&mut output, [orig], InlinesPosition::Paragraph);
         let md_str = output.take_underlying().unwrap();
 
         let options = ParseOptions::gfm();
@@ -894,7 +924,7 @@ mod tests {
             },
         }));
 
-        writer.write_inline_element(&mut output, &link);
+        writer.write_line(&mut output, [&link], InlinesPosition::Paragraph);
 
         assert_eq!(output.take_underlying().unwrap(), expected.to_string());
     }

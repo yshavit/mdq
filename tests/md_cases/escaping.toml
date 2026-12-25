@@ -1,0 +1,58 @@
+[given]
+md = '''
+# Release \#
+
+Run `build` &lt;name&gt; or \*everything\*. It takes 3 * 4 minutes with a warm_file_cache.
+
+1986\. A great year.
+
+- \# hash
+
+See \[the docs\](not here) and [\*this\*](https://example.com).
+
+| syntax          |
+|-----------------|
+| &lt;br&gt; \_x_ |
+'''
+
+[chained]
+needed = false
+
+
+[expect."only what's needed gets escaped"]
+cli_args = ["--link-format", "keep", ""]
+output = '''
+# Release \#
+
+Run `build` \<name> or \*everything\*. It takes 3 * 4 minutes with a warm_file_cache.
+
+1986\. A great year.
+
+- \# hash
+
+See [the docs](not here) and [\*this\*](https://example.com).
+
+| syntax      |
+|-------------|
+| \<br> \_x\_ |'''
+
+
+[expect."replacement text gets escaped"]
+cli_args = ["P: !s/1986. A/# 1987: a/"]
+output = '''
+\# 1987: a great year.
+'''
+
+
+[expect."json holds the same markdown"]
+cli_args = ["--output", "json", "P: /1986/"]
+output_json = true
+output = '''
+{"items":[{"paragraph":"1986\\. A great year."}]}'''
+
+
+[expect."plain text has no escapes"]
+cli_args = ["--output", "plain", "P: Run"]
+output = '''
+Run build <name> or *everything*. It takes 3 * 4 minutes with a warm_file_cache.
+'''

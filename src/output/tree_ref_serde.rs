@@ -1,5 +1,6 @@
 use crate::md_elem::elem::*;
 use crate::md_elem::*;
+use crate::output::escape::InlinesPosition;
 use crate::output::fmt_md_inlines::{InlineElemOptions, MdInlinesWriter, UrlAndTitle};
 use crate::output::link_transform::LinkLabel;
 use crate::util::output::Output;
@@ -164,7 +165,11 @@ impl<'md> SerializableMd<'md> {
         for (link_label, url) in inlines_writer.drain_pending_links() {
             let link_to_str = match link_label {
                 LinkLabel::Text(text) => text,
-                LinkLabel::Inline(inlines) => Cow::Owned(inlines_to_string(inlines, &mut inlines_writer)),
+                LinkLabel::Inline(inlines) => Cow::Owned(inlines_to_string(
+                    inlines,
+                    &mut inlines_writer,
+                    InlinesPosition::LinkText,
+                )),
             };
             result.links.insert(link_to_str, url);
         }
@@ -218,7 +223,7 @@ impl<'md> SerdeElem<'md> {
             },
             MdElem::Inline(Inline::Link(link)) => match link {
                 crate::md_elem::elem::Link::Standard(standard_link) => Self::Link {
-                    display: inlines_to_string(&standard_link.display, inlines_writer),
+                    display: inlines_to_string(&standard_link.display, inlines_writer, InlinesPosition::LinkText),
                     link: (&standard_link.link).into(),
                 },
                 crate::md_elem::elem::Link::Autolink(autolink) => Self::Link {
@@ -236,7 +241,7 @@ impl<'md> SerdeElem<'md> {
                 link: (&img.link).into(),
             },
             MdElem::Inline(inline) => {
-                let as_string = inlines_to_string([inline], inlines_writer);
+                let as_string = inlines_to_string([inline], inlines_writer, InlinesPosition::Paragraph);
                 Self::Paragraph(as_string)
             }
             MdElem::List(list) => {
@@ -260,13 +265,13 @@ impl<'md> SerdeElem<'md> {
                 Self::List(li_refs)
             }
             MdElem::Paragraph(p) => {
-                let as_string = inlines_to_string(&p.body, inlines_writer);
+                let as_string = inlines_to_string(&p.body, inlines_writer, InlinesPosition::Paragraph);
                 Self::Paragraph(as_string)
             }
             MdElem::Section(section) => {
                 let Section { depth, title, body } = section;
                 let depth = *depth;
-                let title = inlines_to_string(title, inlines_writer);
+                let title = inlines_to_string(title, inlines_writer, InlinesPosition::Heading);
                 let body = Self::build_multi(body, inlines_writer);
                 Self::Section { depth, title, body }
             }
@@ -275,7 +280,7 @@ impl<'md> SerdeElem<'md> {
                 for row in table.rows() {
                     let mut rendered_cells = Vec::with_capacity(row.len());
                     for cell in row {
-                        let rendered_cell = inlines_to_string(cell, inlines_writer);
+                        let rendered_cell = inlines_to_string(cell, inlines_writer, InlinesPosition::TableCell);
                         rendered_cells.push(rendered_cell)
                     }
                     rendered_rows.push(rendered_cells);
@@ -291,12 +296,12 @@ impl<'md> SerdeElem<'md> {
     }
 }
 
-fn inlines_to_string<'md, I>(inlines: I, writer: &mut MdInlinesWriter<'md>) -> String
+fn inlines_to_string<'md, I>(inlines: I, writer: &mut MdInlinesWriter<'md>, position: InlinesPosition) -> String
 where
-    I: IntoIterator<Item = &'md Inline>,
+    I: IntoIterator<Item = &'md Inline> + Clone,
 {
     let mut output = Output::without_text_wrapping(String::with_capacity(16)); // guess
-    writer.write_line(&mut output, inlines);
+    writer.write_line(&mut output, inlines, position);
     output.take_underlying().unwrap()
 }
 

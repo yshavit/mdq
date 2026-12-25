@@ -1,5 +1,6 @@
 use crate::md_elem::elem::*;
 use crate::md_elem::*;
+use crate::output::escape::InlinesPosition;
 use crate::output::find_numbered_links::find_reserved_link_numbers;
 use crate::output::fmt_md_inlines::{InlineElemOptions, MdInlinesWriter};
 use crate::util::number_assigner::NumberAssigner;
@@ -180,7 +181,7 @@ impl ReferenceAssigner {
 /// like emphasis, strong, etc.
 pub(crate) fn inlines_to_string<'md>(inline_writer: &mut MdInlinesWriter<'md>, inlines: &'md Vec<Inline>) -> String {
     let mut string_writer = Output::without_text_wrapping(String::with_capacity(32)); // guess at capacity
-    inline_writer.write_line(&mut string_writer, inlines);
+    inline_writer.write_line(&mut string_writer, inlines, InlinesPosition::LinkText);
     string_writer
         .take_underlying()
         .expect("internal error while parsing collapsed- or shortcut-style link")
