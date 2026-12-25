@@ -2,12 +2,12 @@ use crate::md_elem::elem::*;
 use crate::md_elem::inline_regex_replace::{regex_replace_inlines, RegexReplaceError, Replaced};
 use crate::md_elem::*;
 use crate::select::{MatchReplace, Matcher, SelectError};
-use fancy_regex::Regex;
+use fancy_regex::{Regex, RegexBuilder};
 use std::borrow::Cow;
 
 #[derive(Debug)]
 pub(crate) struct StringMatcher {
-    re: Regex,
+    re: std::result::Result<Regex, StringMatchError>,
     replacement: Option<String>,
 }
 
@@ -37,15 +37,17 @@ impl StringMatchError {
 
 impl PartialEq for StringMatcher {
     fn eq(&self, other: &Self) -> bool {
-        self.re.as_str() == other.re.as_str() && self.replacement == other.replacement
+        self.re.as_ref().ok().map(|r| r.as_str()) == other.re.as_ref().ok().map(|r| r.as_str())
+            && self.replacement == other.replacement
     }
 }
 
 impl StringMatcher {
     pub(crate) fn match_replace(&self, haystack: String) -> Result<StringMatch<'_>, StringMatchError> {
-        match self.re.is_match(&haystack) {
+        let re = self.re.as_ref().map_err(|e| e.clone())?;
+        match re.is_match(&haystack) {
             Ok(is_match) => Ok(if is_match {
-                let replacement = self.replacement.as_ref().map(|r| (&self.re, r.as_str()));
+                let replacement = self.replacement.as_ref().map(|r| (re, r.as_str()));
                 StringMatch::Match(haystack, replacement)
             } else {
                 StringMatch::NoMatch(haystack)
@@ -82,8 +84,9 @@ impl StringMatcher {
         &self,
         haystack: Vec<Inline>,
     ) -> Result<Replaced<Vec<Inline>>, StringMatchError> {
-        let inline_replacements = regex_replace_inlines(haystack, &self.re, self.replacement.as_deref())
-            .map_err(StringMatchError::ReplaceError)?;
+        let re = self.re.as_ref().map_err(|e| e.clone())?;
+        let inline_replacements =
+            regex_replace_inlines(haystack, re, self.replacement.as_deref()).map_err(StringMatchError::ReplaceError)?;
         Ok(inline_replacements)
     }
 
@@ -211,7 +214,13 @@ impl StringMatcher {
         re
     }
 
-    fn re_from_text(text: String, case_sensitive: bool, anchor_start: bool, anchor_end: bool) -> Regex {
+    fn re_from_text(
+        text: String,
+        case_sensitive: bool,
+        anchor_start: bool,
+        anchor_end: bool,
+        size_limit: Option<usize>,
+    ) -> std::result::Result<Regex, fancy_regex::Error> {
         let mut pattern = String::with_capacity(text.len() + 10); // +10 for modifiers, escapes, etc
         if !case_sensitive && !text.is_empty() {
             // (is_empty isn't necessary, just makes for a cleaner regex)
@@ -225,7 +234,11 @@ impl StringMatcher {
             pattern.push('$');
         }
 
-        Regex::new(&pattern).expect("internal error")
+        let mut builder = RegexBuilder::new(&pattern);
+        if let Some(limit) = size_limit {
+            builder.delegate_size_limit(limit);
+        }
+        builder.build()
     }
 }
 
@@ -238,9 +251,10 @@ impl From<MatchReplace> for StringMatcher {
                 anchor_start,
                 text,
                 anchor_end,
-            } => Self::re_from_text(text, case_sensitive, anchor_start, anchor_end),
-            Matcher::Regex(re) => Self::re_for_regex(re.re),
-            Matcher::Any { .. } => Self::re_for_any(),
+            } => Self::re_from_text(text, case_sensitive, anchor_start, anchor_end, None)
+                .map_err(|err| StringMatchError::RegexError(Box::new(err))),
+            Matcher::Regex(re) => Ok(Self::re_for_regex(re.re)),
+            Matcher::Any { .. } => Ok(Self::re_for_any()),
         };
         Self { re, replacement }
     }
@@ -483,7 +497,7 @@ mod test {
     fn fancy_regex_lookahead() {
         let re_instance = re(r#"foo(?=bar)"#); // Positive lookahead: matches "foo" only if followed by "bar"
         let matcher = StringMatcher {
-            re: re_instance,
+            re: Ok(re_instance),
             replacement: None,
         };
         assert!(matcher.matches("foobar").unwrap());
@@ -494,7 +508,7 @@ mod test {
     #[test]
     fn replace_standalone_inline_with_empty_text() {
         let matcher = StringMatcher {
-            re: re("abc"),
+            re: Ok(re("abc")),
             replacement: Some(String::new()),
         };
         let node = MdElem::Inline(Inline::Text(Text {
@@ -515,7 +529,7 @@ mod test {
     #[test]
     fn replace_standalone_inline_keeps_one_inline() {
         let matcher = StringMatcher {
-            re: re("b"),
+            re: Ok(re("b")),
             replacement: Some("B".to_string()),
         };
         let node = MdElem::Inline(Inline::Text(Text {
@@ -547,7 +561,7 @@ mod test {
             }
         };
         let expect = StringMatcher {
-            re: expect_re,
+            re: Ok(expect_re),
             replacement: None,
         };
         let actual_string_matcher: StringMatcher = actual_matcher.into();
@@ -584,7 +598,7 @@ mod test {
     impl From<&str> for StringMatcher {
         fn from(value: &str) -> Self {
             Self {
-                re: Regex::from_str(value).unwrap(),
+                re: Ok(Regex::from_str(value).unwrap()),
                 replacement: None,
             }
         }
@@ -594,5 +608,58 @@ mod test {
         pub(crate) fn matches(&self, haystack: &str) -> Result<bool, StringMatchError> {
             Ok(self.match_replace_string(haystack.to_string())?.matched_any)
         }
+    }
+
+    #[test]
+    fn oversized_text_regex_size_limit_returns_err() {
+        for case_sensitive in [true, false] {
+            for anchor_start in [true, false] {
+                for anchor_end in [true, false] {
+                    let result = StringMatcher::re_from_text(
+                        "a".repeat(4096),
+                        case_sensitive,
+                        anchor_start,
+                        anchor_end,
+                        Some(256),
+                    );
+                    let err = result.expect_err("expected size limit error instead of panic");
+                    assert!(
+                        err.to_string().contains("error building NFA"),
+                        "unexpected error: {err}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn text_matcher_compile_error_propagates_to_select_error() {
+        let re = StringMatcher::re_from_text("a".repeat(4096), false, false, false, Some(256))
+            .map_err(|err| StringMatchError::RegexError(Box::new(err)));
+        assert!(re.is_err());
+
+        let matcher = StringMatcher {
+            re,
+            replacement: Some("replacement".to_string()),
+        };
+        assert!(matcher.match_replace("a".to_string()).is_err());
+
+        let err = matcher.match_replace_string("aaa".to_string()).unwrap_err();
+        let select_err = err.to_select_error("paragraph");
+        assert!(
+            select_err.to_string().contains("paragraph selector"),
+            "unexpected select error: {select_err}"
+        );
+        assert!(
+            select_err.to_string().contains("error building NFA"),
+            "unexpected select error: {select_err}"
+        );
+
+        let inline = Inline::Text(Text {
+            variant: TextVariant::Plain,
+            value: "aaa".to_string(),
+        });
+        assert!(matcher.match_replace_inlines(vec![inline.clone()]).is_err());
+        assert!(matcher.match_replace_any(vec![MdElem::Inline(inline)]).is_err());
     }
 }
