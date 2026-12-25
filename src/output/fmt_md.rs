@@ -23,7 +23,7 @@ pub struct MdWriterOptions {
     /// If `true`, each top-level element will be separated by a thematic break:
     ///
     /// ```markdown
-    ///    -----
+    /// -----
     /// ```
     ///
     /// Note that "top-level" refers to the nodes you pass into [`MdWriter::write`], not to what might
@@ -191,7 +191,8 @@ impl<'md> MdWriterState<'_, 'md> {
             MdElem::ThematicBreak => {
                 if !prev_was_thematic_break {
                     out.with_block(Block::Plain, |out| {
-                        out.without_wrapping(|out| out.write_str("   -----"));
+                        // No indentation: after a list, it would make the break part of the last item.
+                        out.without_wrapping(|out| out.write_str("-----"));
                     });
                 }
                 self.prev_was_thematic_break = true;
@@ -630,7 +631,7 @@ pub(crate) mod tests {
                 indoc! {r#"
                 First
 
-                   -----
+                -----
 
                 Second"#},
             )
@@ -729,7 +730,7 @@ pub(crate) mod tests {
                 indoc! {r#"
                     Alpha
 
-                       -----
+                    -----
 
                     Bravo"#},
             );
@@ -961,7 +962,7 @@ pub(crate) mod tests {
                 indoc! {r#"
                 - [ ] first item
 
-                   -----
+                -----
 
                 - [x] second item"#},
             );
@@ -1196,7 +1197,7 @@ pub(crate) mod tests {
 
         #[test]
         fn by_itself() {
-            check_render(vec![m_node!(MdElem::ThematicBreak)], "   -----");
+            check_render(vec![m_node!(MdElem::ThematicBreak)], "-----");
         }
 
         #[test]
@@ -1206,10 +1207,32 @@ pub(crate) mod tests {
                 indoc! {r#"
                 before
 
-                   -----
+                -----
 
                 after"#},
             );
+        }
+
+        /// If the break were indented, it would be parsed as part of the last list item.
+        #[test]
+        fn after_list() {
+            for list in [
+                "- one\n- two",
+                "1. one\n2. two",
+                "- [ ] one\n- [x] two",
+                "- one\n  - two",
+            ] {
+                let md = format!("{list}\n\n-----\n\nafter");
+                let MdDoc { ctx, roots } = MdDoc::parse(&md, &ParseOptions::gfm()).unwrap();
+                assert_eq!(roots.len(), 3, "{md}");
+
+                let mut out = Output::without_text_wrapping(String::new());
+                write_md(MdWriterOptions::default_for_tests(), &mut out, &ctx, &roots);
+                let rendered = out.take_underlying().unwrap();
+
+                let reparsed = MdDoc::parse(&rendered, &ParseOptions::gfm()).unwrap();
+                assert_eq!(reparsed.roots, roots, "{rendered}");
+            }
         }
     }
 
@@ -1339,7 +1362,7 @@ pub(crate) mod tests {
                 one
                 ```
 
-                   -----
+                -----
 
                 ```
                 two
@@ -1476,7 +1499,7 @@ pub(crate) mod tests {
                     indoc! {r"
                     one
 
-                       -----
+                    -----
 
                     two"},
                 );
@@ -1558,7 +1581,7 @@ pub(crate) mod tests {
                     indoc! {r#"
                         [hello _world_!](https://example.com)
 
-                           -----"#},
+                        -----"#},
                 );
             }
 
@@ -1575,7 +1598,7 @@ pub(crate) mod tests {
 
                         [1]: https://example.com
 
-                           -----"#},
+                        -----"#},
                 );
             }
 
@@ -1592,7 +1615,7 @@ pub(crate) mod tests {
 
                         [hello _world_!]: https://example.com
 
-                           -----"#},
+                        -----"#},
                 );
             }
 
@@ -1609,7 +1632,7 @@ pub(crate) mod tests {
 
                         [hello _world_!]: https://example.com
 
-                           -----"#},
+                        -----"#},
                 );
             }
 
@@ -1624,7 +1647,7 @@ pub(crate) mod tests {
                     indoc! {r#"
                         [hello _world_!](https://example.com "my title")
 
-                           -----"#},
+                        -----"#},
                 );
             }
 
@@ -1641,7 +1664,7 @@ pub(crate) mod tests {
 
                         [1]: https://example.com "my title"
 
-                           -----"#},
+                        -----"#},
                 );
             }
 
@@ -1658,7 +1681,7 @@ pub(crate) mod tests {
 
                         [hello _world_!]: https://example.com "my title"
 
-                           -----"#},
+                        -----"#},
                 );
             }
 
@@ -1675,7 +1698,7 @@ pub(crate) mod tests {
 
                         [hello _world_!]: https://example.com "my title"
 
-                           -----"#},
+                        -----"#},
                 );
             }
 
@@ -1709,7 +1732,7 @@ pub(crate) mod tests {
                     indoc! {r#"
                         ![hello _world_!](https://example.com)
 
-                           -----"#},
+                        -----"#},
                 );
             }
 
@@ -1726,7 +1749,7 @@ pub(crate) mod tests {
 
                         [1]: https://example.com
 
-                           -----"#},
+                        -----"#},
                 );
             }
 
@@ -1743,7 +1766,7 @@ pub(crate) mod tests {
 
                         [hello _world_!]: https://example.com
 
-                           -----"#},
+                        -----"#},
                 );
             }
 
@@ -1760,7 +1783,7 @@ pub(crate) mod tests {
 
                         [hello _world_!]: https://example.com
 
-                           -----"#},
+                        -----"#},
                 );
             }
 
@@ -1775,7 +1798,7 @@ pub(crate) mod tests {
                     indoc! {r#"
                         ![hello _world_!](https://example.com "my title")
 
-                           -----"#},
+                        -----"#},
                 );
             }
 
@@ -1792,7 +1815,7 @@ pub(crate) mod tests {
 
                         [1]: https://example.com "my title"
 
-                           -----"#},
+                        -----"#},
                 );
             }
 
@@ -1809,7 +1832,7 @@ pub(crate) mod tests {
 
                         [hello _world_!]: https://example.com "my title"
 
-                           -----"#},
+                        -----"#},
                 );
             }
 
@@ -1826,7 +1849,7 @@ pub(crate) mod tests {
 
                         [hello _world_!]: https://example.com "my title"
 
-                           -----"#},
+                        -----"#},
                 );
             }
 
@@ -1912,7 +1935,7 @@ pub(crate) mod tests {
 
                     [1]: https://example.com/1
 
-                       -----
+                    -----
 
                     [link text two][2]
 
@@ -1944,7 +1967,7 @@ pub(crate) mod tests {
                 indoc! {r#"
                 [link text one](https://example.com/1)
 
-                   -----
+                -----
 
                 [link text two](https://example.com/2)"#},
             );
@@ -2087,7 +2110,7 @@ pub(crate) mod tests {
 
                     [1]: https://example.com/1.png
 
-                       -----
+                    -----
 
                     ![alt text two][2]
 
@@ -2139,7 +2162,7 @@ pub(crate) mod tests {
 
                     [^a]: Hello, world.
 
-                       -----"#},
+                    -----"#},
             )
         }
 
@@ -2160,7 +2183,7 @@ pub(crate) mod tests {
                     [^a]: Hello,
                       world.
 
-                       -----"#},
+                    -----"#},
             )
         }
 
@@ -2252,7 +2275,7 @@ pub(crate) mod tests {
                     [1]: https://example.com
                     [^a]: the footnote
 
-                       -----
+                    -----
 
                     # Second section
 
@@ -2275,13 +2298,13 @@ pub(crate) mod tests {
 
                     [1]: https://example.com
 
-                       -----
+                    -----
 
                     # Second section
 
                     Second section contents.
 
-                       -----
+                    -----
 
                     [^a]: the footnote"#},
             );
@@ -2326,13 +2349,13 @@ pub(crate) mod tests {
 
                     [^a]: the footnote
 
-                       -----
+                    -----
 
                     # Second section
 
                     Second section contents.
 
-                       -----
+                    -----
 
                     [1]: https://example.com"#},
             );
@@ -2351,13 +2374,13 @@ pub(crate) mod tests {
 
                     [link description][1] and then a thought[^a].
 
-                       -----
+                    -----
 
                     # Second section
 
                     Second section contents.
 
-                       -----
+                    -----
 
                     [1]: https://example.com
                     [^a]: the footnote"#},

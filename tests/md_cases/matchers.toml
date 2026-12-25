@@ -14,11 +14,11 @@ cli_args = ['- world '] # note: trailing space is ignored
 output = '''
 - hello world
 
-   -----
+-----
 
 - the world is my oyster
 
-   -----
+-----
 
 - worldly possessions
 '''

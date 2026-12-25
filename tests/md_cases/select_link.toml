@@ -13,7 +13,7 @@ cli_args = ['[]()', '--link-format=inline']
 output = '''
 [an inline link](https://example.com/inline)
 
-   -----
+-----
 
 [referenced link](https://example.com/referenced)'''
 

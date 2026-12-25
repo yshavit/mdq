@@ -24,7 +24,7 @@ cli_args = ['1.']
 output = '''
 2. two (note: starting count at 2!)
 
-   -----
+-----
 
 3. three
 '''
@@ -35,7 +35,7 @@ cli_args = ['-']
 output = '''
 - a point
 
-   -----
+-----
 
 - another point
 '''
@@ -46,7 +46,7 @@ cli_args = ['- [?]'] # note: space between the - and [ is required
 output = '''
 - [ ] an incomplete task
 
-   -----
+-----
 
 - [x] a completed task
 '''
