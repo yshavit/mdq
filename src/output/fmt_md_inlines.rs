@@ -375,11 +375,21 @@ impl<'md> MdInlinesWriter<'md> {
         });
 
         // Escape unbalanced square brackets.
-        description.chars().enumerate().for_each(|(index, ch)| match ch {
-            '[' if unbalanced_opening_brackets.contains(&index) => out.write_str("\\["),
-            ']' if unbalanced_closing_brackets.contains(&index) => out.write_str("\\]"),
-            _ => out.write_char(ch),
-        });
+        let mut next_open = unbalanced_opening_brackets.into_iter().peekable();
+        let mut next_close = unbalanced_closing_brackets.into_iter().peekable();
+        for (index, ch) in description.chars().enumerate() {
+            match ch {
+                '[' if next_open.peek() == Some(&index) => {
+                    next_open.next();
+                    out.write_str("\\[");
+                }
+                ']' if next_close.peek() == Some(&index) => {
+                    next_close.next();
+                    out.write_str("\\]");
+                }
+                _ => out.write_char(ch),
+            }
+        }
     }
 
     pub(crate) fn write_url_title<W>(&mut self, out: &mut Output<W>, title: &Option<String>)
@@ -754,5 +764,20 @@ mod tests {
         writer.write_inline_element(&mut output, &link);
 
         assert_eq!(output.take_underlying().unwrap(), expected.to_string());
+    }
+
+    #[test]
+    fn escape_unbalanced_brackets_mixed_and_large() {
+        check_link(
+            "][a[b]c][[",
+            "https://example.com",
+            None,
+            None,
+            r"[\][a[b]c]\[\[](https://example.com)",
+        );
+        let count = 50_000;
+        let many_open = "[".repeat(count);
+        let expected_escaped = format!("[{}](https://example.com)", r"\[".repeat(count));
+        check_link(&many_open, "https://example.com", None, None, expected_escaped);
     }
 }
