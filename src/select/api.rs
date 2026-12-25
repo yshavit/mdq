@@ -126,11 +126,14 @@ impl SelectorAdapter {
     }
 
     fn build_output(&self, out: &mut Vec<MdElem>, ctx: &mut SearchContext, node: MdElem) -> Result<()> {
-        match self.try_select_node(ctx.md_context, node)? {
-            Select::Hit(mut found) => out.append(&mut found),
-            Select::Miss(not_found) => {
-                for child in Self::find_children(ctx, not_found) {
-                    self.build_output(out, ctx, child)?;
+        // Use a heap-allocated stack instead of recursion, so that long footnote chains can't overflow the call stack.
+        let mut unvisited = vec![node];
+        while let Some(node) = unvisited.pop() {
+            match self.try_select_node(ctx.md_context, node)? {
+                Select::Hit(mut found) => out.append(&mut found),
+                Select::Miss(not_found) => {
+                    // Reversed, so that they get popped in document order.
+                    unvisited.extend(Self::find_children(ctx, not_found).into_iter().rev());
                 }
             }
         }
@@ -250,5 +253,14 @@ mod test {
                 }))]
             );
         }
+    }
+
+    #[test]
+    fn long_footnote_chain() {
+        let link = MdElem::Inline(inlines![link["link text"]("https://example.com")].remove(0));
+        let ctx = MdContext::with_long_footnote_chain(vec![link.clone()]);
+        let start = MdElem::Inline(Inline::Footnote("0".into()));
+        let selector = SelectorAdapter::from(Selector::try_from("[]()").unwrap());
+        assert_eq!(selector.find_nodes(&ctx, vec![start]).unwrap(), vec![link]);
     }
 }
