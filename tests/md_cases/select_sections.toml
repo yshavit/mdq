@@ -53,13 +53,13 @@ output = '''
 
 Starts with H3.
 
-   -----
+-----
 
 ## Preamble B
 
 Starts with H2.
 
-   -----
+-----
 
 # Alpha
 
@@ -69,7 +69,7 @@ My first section.
 
 Hello, world.
 
-   -----
+-----
 
 # Bravo
 
@@ -93,13 +93,13 @@ output = '''
 
 Starts with H3.
 
-   -----
+-----
 
 ## Preamble B
 
 Starts with H2.
 
-   -----
+-----
 
 ## Sub-section
 
@@ -114,7 +114,7 @@ output = '''
 
 Starts with H2.
 
-   -----
+-----
 
 # Alpha
 
@@ -124,7 +124,7 @@ My first section.
 
 Hello, world.
 
-   -----
+-----
 
 # Bravo
 
@@ -139,7 +139,7 @@ output = '''
 
 Starts with H2.
 
-   -----
+-----
 
 ## Sub-section
 

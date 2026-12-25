@@ -50,7 +50,7 @@ output = '''
 some_markdown("rust");
 ```
 
-   -----
+-----
 
 ```bash
 echo 'some bash'
@@ -101,7 +101,7 @@ output = '''
 some_markdown("rust");
 ```
 
-   -----
+-----
 
 ```bash
 echo 'some bash'
@@ -151,7 +151,7 @@ output = '''
 some_markdown("rust");
 ```
 
-   -----
+-----
 
 ```bash
 echo 'some bash'

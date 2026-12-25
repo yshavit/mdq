@@ -48,7 +48,7 @@ Intro.
 
 Nested.
 
-   -----
+-----
 
 Outside.
 '''
@@ -58,7 +58,7 @@ cli_args = ['#{body} "Foo" | - ']
 output = '''
 - One
 
-   -----
+-----
 
 - Two
 '''
@@ -93,7 +93,7 @@ cli_args = ['#{body} /^(?!Foo$).*$/']
 output = """
 Nested.
 
-   -----
+-----
 
 Outside.
 """
