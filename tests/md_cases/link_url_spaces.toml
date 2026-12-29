@@ -1,0 +1,25 @@
+[given]
+md = '''
+See [the spec](<my spec.md>), ![a photo](<my photo.png> "Me") and [nothing yet]().
+'''
+
+[chained]
+needed = false
+
+
+[expect."reference links"]
+cli_args = []
+output = '''
+See [the spec][1], ![a photo][2] and [nothing yet][3].
+
+[1]: <my spec.md>
+[2]: <my photo.png> "Me"
+[3]: <>
+'''
+
+
+[expect."inline links"]
+cli_args = ["--link-format", "inline"]
+output = '''
+See [the spec](<my spec.md>), ![a photo](<my photo.png> "Me") and [nothing yet]().
+'''
