@@ -426,8 +426,13 @@ impl<'md> MdWriterState<'_, 'md> {
     fn count_longest_opening_backticks(contents: &str) -> usize {
         let mut max_len = 0;
         for line in contents.split('\n') {
+            // A closing fence can be indented, but only by up to three spaces.
+            let unindented = line.trim_start_matches(' ');
+            if line.len() - unindented.len() > 3 {
+                continue;
+            }
             let mut len_for_line = 0;
-            for ch in line.chars() {
+            for ch in unindented.chars() {
                 if ch != '`' {
                     break;
                 }
@@ -1341,6 +1346,50 @@ pub(crate) mod tests {
                 nested contents
                 ```
                 ````"#},
+            );
+        }
+
+        #[test]
+        fn nested_block_indented() {
+            check_render(
+                md_elems![CodeBlock {
+                    variant: CodeVariant::Code(None),
+                    value: indoc! {r#"
+                        1. For example:
+                           ```nested
+                           nested contents
+                           ```"#}
+                    .to_string(),
+                }],
+                indoc! {r#"
+                ````
+                1. For example:
+                   ```nested
+                   nested contents
+                   ```
+                ````"#},
+            );
+        }
+
+        #[test]
+        fn nested_block_indented_too_far_to_close() {
+            check_render(
+                md_elems![CodeBlock {
+                    variant: CodeVariant::Code(None),
+                    value: indoc! {r#"
+                        10. For example:
+                            ```nested
+                            nested contents
+                            ```"#}
+                    .to_string(),
+                }],
+                indoc! {r#"
+                ```
+                10. For example:
+                    ```nested
+                    nested contents
+                    ```
+                ```"#},
             );
         }
 
