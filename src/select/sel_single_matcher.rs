@@ -2,30 +2,36 @@ use crate::md_elem::elem::*;
 use crate::md_elem::MdContext;
 use crate::select::string_matcher::StringMatcher;
 use crate::select::{
-    match_selector, BlockQuoteMatcher, FrontMatterMatcher, HtmlMatcher, ParagraphMatcher, Result, Select, TrySelector,
+    match_selector, BlockQuoteMatcher, FrontMatterMatcher, HtmlMatcher, ParagraphMatcher, Result, Select, SelectError,
+    TrySelector,
 };
 use paste::paste;
 
 macro_rules! single_matcher_struct {
-    { $name:ident {$matcher_field:ident} } => {
+    { $name:ident {$matcher_field:ident} $selector_name:literal } => {
         paste! {
             #[derive(Debug, PartialEq)]
             pub(crate) struct [<$name Selector>] {
                 matcher: StringMatcher,
             }
 
-            impl From< [<$name Matcher>] > for [<$name Selector>] {
-                fn from(value: [<$name Matcher>]) -> Self {
-                    Self { matcher: value.$matcher_field.into() }
+            impl TryFrom< [<$name Matcher>] > for [<$name Selector>] {
+                type Error = SelectError;
+
+                fn try_from(value: [<$name Matcher>]) -> Result<Self> {
+                    Ok(Self {
+                        matcher: StringMatcher::try_from(value.$matcher_field)
+                            .map_err(|e| e.to_select_error($selector_name))?,
+                    })
                 }
             }
         }
     };
 }
 
-single_matcher_struct! { BlockQuote {text} }
-single_matcher_struct! { Paragraph {text} }
-single_matcher_struct! { Html {html} }
+single_matcher_struct! { BlockQuote {text} "block quote" }
+single_matcher_struct! { Paragraph {text} "paragraph" }
+single_matcher_struct! { Html {html} "html" }
 
 impl TrySelector<BlockQuote> for BlockQuoteSelector {
     fn try_select(&self, _: &MdContext, item: BlockQuote) -> Result<Select> {
@@ -69,12 +75,14 @@ pub(crate) struct FrontMatterSelector {
     text: StringMatcher,
 }
 
-impl From<FrontMatterMatcher> for FrontMatterSelector {
-    fn from(value: FrontMatterMatcher) -> Self {
-        Self {
+impl TryFrom<FrontMatterMatcher> for FrontMatterSelector {
+    type Error = SelectError;
+
+    fn try_from(value: FrontMatterMatcher) -> Result<Self> {
+        Ok(Self {
             variant: value.variant,
-            text: value.text.into(),
-        }
+            text: StringMatcher::try_from(value.text).map_err(|e| e.to_select_error("front matter"))?,
+        })
     }
 }
 
@@ -117,9 +125,10 @@ mod test {
         fn block_quote_find_matches() {
             let block_quote = new_block_quote("test content");
 
-            let block_quote_selector = BlockQuoteSelector::from(BlockQuoteMatcher {
+            let block_quote_selector = BlockQuoteSelector::try_from(BlockQuoteMatcher {
                 text: MatchReplace::build(|b| b.match_regex("test")),
-            });
+            })
+            .unwrap();
 
             let selected = block_quote_selector
                 .try_select(&MdContext::default(), block_quote)
@@ -135,9 +144,10 @@ mod test {
         fn block_quote_replacement_matches() {
             let block_quote = new_block_quote("test content");
 
-            let block_quote_selector = BlockQuoteSelector::from(BlockQuoteMatcher {
+            let block_quote_selector = BlockQuoteSelector::try_from(BlockQuoteMatcher {
                 text: MatchReplace::build(|b| b.match_regex("test").replacement("replacement")),
-            });
+            })
+            .unwrap();
 
             let selected = block_quote_selector
                 .try_select(&MdContext::default(), block_quote)
@@ -153,9 +163,10 @@ mod test {
         fn block_quote_find_misses() {
             let block_quote = new_block_quote("test content");
 
-            let block_quote_selector = BlockQuoteSelector::from(BlockQuoteMatcher {
+            let block_quote_selector = BlockQuoteSelector::try_from(BlockQuoteMatcher {
                 text: MatchReplace::build(|b| b.match_regex("other")),
-            });
+            })
+            .unwrap();
 
             let selected = block_quote_selector
                 .try_select(&MdContext::default(), block_quote)
@@ -171,9 +182,10 @@ mod test {
         fn block_quote_replace_misses() {
             let block_quote = new_block_quote("test content");
 
-            let block_quote_selector = BlockQuoteSelector::from(BlockQuoteMatcher {
+            let block_quote_selector = BlockQuoteSelector::try_from(BlockQuoteMatcher {
                 text: MatchReplace::build(|b| b.match_regex("other").replacement("replacement")),
-            });
+            })
+            .unwrap();
 
             let selected = block_quote_selector
                 .try_select(&MdContext::default(), block_quote)
@@ -204,9 +216,10 @@ mod test {
         fn paragraph_find_matches() {
             let paragraph = new_paragraph("test content");
 
-            let paragraph_selector = ParagraphSelector::from(ParagraphMatcher {
+            let paragraph_selector = ParagraphSelector::try_from(ParagraphMatcher {
                 text: MatchReplace::build(|b| b.match_regex("test")),
-            });
+            })
+            .unwrap();
 
             let selected = paragraph_selector.try_select(&MdContext::default(), paragraph).unwrap();
 
@@ -220,9 +233,10 @@ mod test {
         fn paragraph_replacement_matches() {
             let paragraph = new_paragraph("test content");
 
-            let paragraph_selector = ParagraphSelector::from(ParagraphMatcher {
+            let paragraph_selector = ParagraphSelector::try_from(ParagraphMatcher {
                 text: MatchReplace::build(|b| b.match_regex("test").replacement("replacement")),
-            });
+            })
+            .unwrap();
 
             let selected = paragraph_selector.try_select(&MdContext::default(), paragraph).unwrap();
 
@@ -236,9 +250,10 @@ mod test {
         fn paragraph_find_misses() {
             let paragraph = new_paragraph("test content");
 
-            let paragraph_selector = ParagraphSelector::from(ParagraphMatcher {
+            let paragraph_selector = ParagraphSelector::try_from(ParagraphMatcher {
                 text: MatchReplace::build(|b| b.match_regex("other")),
-            });
+            })
+            .unwrap();
 
             let selected = paragraph_selector.try_select(&MdContext::default(), paragraph).unwrap();
 
@@ -249,9 +264,10 @@ mod test {
         fn paragraph_replace_misses() {
             let paragraph = new_paragraph("test content");
 
-            let paragraph_selector = ParagraphSelector::from(ParagraphMatcher {
+            let paragraph_selector = ParagraphSelector::try_from(ParagraphMatcher {
                 text: MatchReplace::build(|b| b.match_regex("other").replacement("replacement")),
-            });
+            })
+            .unwrap();
 
             let selected = paragraph_selector.try_select(&MdContext::default(), paragraph).unwrap();
 
@@ -275,9 +291,10 @@ mod test {
         fn html_find_matches() {
             let html = new_html("<div>test content</div>");
 
-            let html_selector = HtmlSelector::from(HtmlMatcher {
+            let html_selector = HtmlSelector::try_from(HtmlMatcher {
                 html: MatchReplace::build(|b| b.match_regex("test")),
-            });
+            })
+            .unwrap();
 
             let selected = html_selector.try_select(&MdContext::default(), html).unwrap();
 
@@ -291,9 +308,10 @@ mod test {
         fn html_replacement_matches() {
             let html = new_html("<div>test content</div>");
 
-            let html_selector = HtmlSelector::from(HtmlMatcher {
+            let html_selector = HtmlSelector::try_from(HtmlMatcher {
                 html: MatchReplace::build(|b| b.match_regex("test").replacement("replacement")),
-            });
+            })
+            .unwrap();
 
             let selected = html_selector.try_select(&MdContext::default(), html).unwrap();
 
@@ -307,9 +325,10 @@ mod test {
         fn html_find_misses() {
             let html = new_html("<div>test content</div>");
 
-            let html_selector = HtmlSelector::from(HtmlMatcher {
+            let html_selector = HtmlSelector::try_from(HtmlMatcher {
                 html: MatchReplace::build(|b| b.match_regex("other")),
-            });
+            })
+            .unwrap();
 
             let selected = html_selector.try_select(&MdContext::default(), html).unwrap();
 
@@ -323,9 +342,10 @@ mod test {
         fn html_replace_misses() {
             let html = new_html("<div>test content</div>");
 
-            let html_selector = HtmlSelector::from(HtmlMatcher {
+            let html_selector = HtmlSelector::try_from(HtmlMatcher {
                 html: MatchReplace::build(|b| b.match_regex("other").replacement("replacement")),
-            });
+            })
+            .unwrap();
 
             let selected = html_selector.try_select(&MdContext::default(), html).unwrap();
 
@@ -349,10 +369,11 @@ mod test {
         fn front_matter_find_matches() {
             let front_matter = new_front_matter("title: test content");
 
-            let front_matter_selector = FrontMatterSelector::from(FrontMatterMatcher {
+            let front_matter_selector = FrontMatterSelector::try_from(FrontMatterMatcher {
                 variant: None,
                 text: MatchReplace::build(|b| b.match_regex("test")),
-            });
+            })
+            .unwrap();
 
             let selected = front_matter_selector
                 .try_select(&MdContext::default(), front_matter)
@@ -368,10 +389,11 @@ mod test {
         fn front_matter_replacement_matches() {
             let front_matter = new_front_matter("title: test content");
 
-            let front_matter_selector = FrontMatterSelector::from(FrontMatterMatcher {
+            let front_matter_selector = FrontMatterSelector::try_from(FrontMatterMatcher {
                 variant: None,
                 text: MatchReplace::build(|b| b.match_regex("test").replacement("replacement")),
-            });
+            })
+            .unwrap();
 
             let selected = front_matter_selector
                 .try_select(&MdContext::default(), front_matter)
@@ -389,10 +411,11 @@ mod test {
         fn front_matter_find_misses() {
             let front_matter = new_front_matter("title: test content");
 
-            let front_matter_selector = FrontMatterSelector::from(FrontMatterMatcher {
+            let front_matter_selector = FrontMatterSelector::try_from(FrontMatterMatcher {
                 variant: None,
                 text: MatchReplace::build(|b| b.match_regex("other")),
-            });
+            })
+            .unwrap();
 
             let selected = front_matter_selector
                 .try_select(&MdContext::default(), front_matter)
@@ -408,10 +431,11 @@ mod test {
         fn front_matter_replace_misses() {
             let front_matter = new_front_matter("title: test content");
 
-            let front_matter_selector = FrontMatterSelector::from(FrontMatterMatcher {
+            let front_matter_selector = FrontMatterSelector::try_from(FrontMatterMatcher {
                 variant: None,
                 text: MatchReplace::build(|b| b.match_regex("other").replacement("replacement")),
-            });
+            })
+            .unwrap();
 
             let selected = front_matter_selector
                 .try_select(&MdContext::default(), front_matter)

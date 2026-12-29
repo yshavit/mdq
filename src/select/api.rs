@@ -70,16 +70,18 @@ macro_rules! adapters {
             )+
         }
 
-        impl From<Selector> for SelectorAdapter {
-            fn from(parsed: Selector) -> Self {
-                match parsed {
+        impl TryFrom<Selector> for SelectorAdapter {
+            type Error = SelectError;
+
+            fn try_from(parsed: Selector) -> Result<Self> {
+                Ok(match parsed {
                     $(
-                    Selector::$name(matcher) => Self::$name(matcher.into()),
+                    Selector::$name(matcher) => Self::$name(matcher.try_into()?),
                     )+
                     $(
-                    Selector::$inline(matcher) => Self::$inline(matcher.into()),
+                    Selector::$inline(matcher) => Self::$inline(matcher.try_into()?),
                     )+
-                }
+                })
             }
         }
 
