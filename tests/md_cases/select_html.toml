@@ -16,16 +16,16 @@ cli_args = ['</>']
 output = '''
 <span>
 
-   -----
+-----
 
 </span>
 
-   -----
+-----
 
 <div
 class="block>
 
-   -----
+-----
 
 </div>
 '''
@@ -36,7 +36,7 @@ cli_args = ['</> span']
 output = '''
 <span>
 
-   -----
+-----
 
 </span>
 '''

@@ -56,7 +56,7 @@ output = '''
 
 [1]: https://example.com/interesting
 
-   -----
+-----
 
 [another link][2]
 
@@ -68,11 +68,11 @@ cli_args = ["[]()", "--link-pos", "doc"]
 output = '''
 [an interesting link][1]
 
-   -----
+-----
 
 [another link][2]
 
-   -----
+-----
 
 [1]: https://example.com/interesting
 [2]: https://example.com/another

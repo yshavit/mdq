@@ -91,7 +91,7 @@ output = '''[original link text][1]
 cli_args = ['- !s/bold/strong/']
 output = '''- Item with **strong text** formatting
 
-   -----
+-----
 
 - Item with _emphasis and **nested strong**_ formatting
 '''

@@ -1979,19 +1979,22 @@ impl<'a> Lookups<'a> {
         })
     }
 
-    fn build_lookups(&mut self, node: &mdast::Node, read_opts: &ReadOptions) -> Result<(), InvalidMd> {
-        match node {
-            mdast::Node::FootnoteDefinition(def) => {
-                Self::add_ref(&mut self.footnote_definitions, &def.identifier, def.clone(), read_opts)
-            }
-            mdast::Node::Definition(def) => {
-                Self::add_ref(&mut self.link_definitions, &def.identifier, def.clone(), read_opts)
-            }
-            _ => Ok(()),
-        }?;
-        if let Some(children) = node.children() {
-            for child in children {
-                self.build_lookups(child, read_opts)?;
+    fn build_lookups(&mut self, root: &mdast::Node, read_opts: &ReadOptions) -> Result<(), InvalidMd> {
+        // Use a heap-allocated stack instead of recursing into each child, which could overflow the call stack.
+        let mut unvisited = vec![root];
+        while let Some(node) = unvisited.pop() {
+            match node {
+                mdast::Node::FootnoteDefinition(def) => {
+                    Self::add_ref(&mut self.footnote_definitions, &def.identifier, def.clone(), read_opts)
+                }
+                mdast::Node::Definition(def) => {
+                    Self::add_ref(&mut self.link_definitions, &def.identifier, def.clone(), read_opts)
+                }
+                _ => Ok(()),
+            }?;
+            if let Some(children) = node.children() {
+                // Reversed, so that they get popped in document order: the first definition wins.
+                unvisited.extend(children.iter().rev());
             }
         }
         Ok(())
@@ -2032,6 +2035,18 @@ mod tests {
         pub(crate) fn with<S: Into<FootnoteId>>(mut self, footnote_id: S, body: Vec<MdElem>) -> Self {
             self.footnotes.insert(footnote_id.into(), body);
             self
+        }
+
+        /// Footnotes `0` through `20000`, each of which only references the next one. The last one has the given body.
+        /// This chain is too long to recurse into.
+        pub(crate) fn with_long_footnote_chain(last: Vec<MdElem>) -> Self {
+            (0..20_000).fold(Self::empty().with("20000", last), |ctx, i| {
+                let next = (i + 1).to_string();
+                ctx.with(
+                    i.to_string().as_str(),
+                    vec![MdElem::Inline(Inline::Footnote(next.as_str().into()))],
+                )
+            })
         }
     }
 
@@ -3498,6 +3513,30 @@ mod tests {
                 assert_eq!(
                     lookups.link_definitions.get("1").map(|d| &d.url),
                     Some(&"https://example.com/one".to_string())
+                );
+            });
+        }
+
+        #[test]
+        fn deeply_nested() {
+            let mut root = markdown::to_mdast("[1]: first\n\n[1]: second", &ParseOptions::gfm()).unwrap();
+            for _ in 0..20_000 {
+                root = mdast::Node::Blockquote(mdast::Blockquote {
+                    children: vec![root],
+                    position: None,
+                });
+            }
+
+            let lookups = Lookups::new(&root, &ReadOptions::default(), "");
+
+            // Dropping a node recurses into its children, so take the tree apart first.
+            while let Some(child) = root.children_mut().and_then(Vec::pop) {
+                root = child;
+            }
+            expect_present(lookups, |lookups| {
+                assert_eq!(
+                    lookups.link_definitions.get("1").map(|d| &d.url),
+                    Some(&"first".to_string())
                 );
             });
         }

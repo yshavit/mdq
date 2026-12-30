@@ -12,16 +12,21 @@ pub(crate) fn find_reserved_link_numbers<'md>(
     let mut finder = ReservedLinkNumbers {
         result: BTreeSet::new(),
         seen_footnotes: HashSet::new(),
-        ctx,
+        unvisited_footnotes: Vec::new(),
     };
     finder.build_from_nodes(nodes);
+    while let Some(footnote) = finder.unvisited_footnotes.pop() {
+        finder.build_from_nodes(ctx.get_footnote(footnote));
+    }
     finder.result
 }
 
 struct ReservedLinkNumbers<'md> {
     result: BTreeSet<u64>,
     seen_footnotes: HashSet<&'md FootnoteId>,
-    ctx: &'md MdContext,
+    /// Footnotes we've seen, but whose contents we haven't looked at yet. We use this instead of recursing into each
+    /// footnote, so that long footnote chains can't overflow the call stack.
+    unvisited_footnotes: Vec<&'md FootnoteId>,
 }
 
 impl<'md> ReservedLinkNumbers<'md> {
@@ -58,7 +63,7 @@ impl<'md> ReservedLinkNumbers<'md> {
             match inline {
                 Inline::Footnote(footnote) => {
                     if self.seen_footnotes.insert(footnote) {
-                        self.build_from_nodes(self.ctx.get_footnote(footnote));
+                        self.unvisited_footnotes.push(footnote);
                     }
                 }
                 Inline::Span(span) => self.build_from_inlines(&span.children),
@@ -217,6 +222,15 @@ mod tests {
             "#},
             [123, 456],
         );
+    }
+
+    #[test]
+    fn long_footnote_chain() {
+        let MdDoc { roots, ctx: _ } =
+            MdDoc::parse("[123][]\n\n[123]: https://example.com", &ParseOptions::gfm()).unwrap();
+        let ctx = MdContext::with_long_footnote_chain(roots);
+        let start = MdElem::Inline(Inline::Footnote("0".into()));
+        assert_eq!(find_reserved_link_numbers([&start], &ctx), [123].into());
     }
 
     /// Simple little check based on parsed markdown. This makes it not quite unit-y, but very easy to create tests.

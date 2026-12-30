@@ -186,53 +186,42 @@ impl<'md> MdInlinesWriter<'md> {
                 out.write_str("[^");
                 self.footnote_transformer.write(out, footnote_id.as_str());
                 out.write_char(']');
-                self.add_footnote(footnote_id);
+                self.add_footnote(elem);
             }
         }
     }
 
-    fn add_footnote(&mut self, label: &'md FootnoteId) {
-        if self.seen_footnotes.insert(label.as_str()) {
-            self.pending_references.footnotes.insert(label);
-            let ctx = self.ctx;
-            let text = ctx.get_footnote(label);
-            self.find_references_in_footnote_elems(text);
-        }
-    }
-
-    /// Searches the footnote's text to find any link references and additional footnotes.
-    /// Otherwise, by the time we see them it'll be too late to add them to their respective
-    /// collections.
-    fn find_references_in_footnote_elems(&mut self, text: &'md Vec<MdElem>) {
-        for elem in text {
+    /// Adds all of the elements' inlines to `out`, in document order.
+    fn find_inlines(elems: &'md [MdElem], out: &mut Vec<&'md Inline>) {
+        for elem in elems {
             match elem {
                 MdElem::Doc(doc) => {
-                    self.find_references_in_footnote_elems(doc);
+                    Self::find_inlines(doc, out);
                 }
                 MdElem::BlockQuote(block) => {
-                    self.find_references_in_footnote_elems(&block.body);
+                    Self::find_inlines(&block.body, out);
                 }
                 MdElem::List(list) => {
                     for li in &list.items {
-                        self.find_references_in_footnote_elems(&li.item);
+                        Self::find_inlines(&li.item, out);
                     }
                 }
                 MdElem::Section(section) => {
-                    self.find_references_in_footnote_inlines(&section.title);
-                    self.find_references_in_footnote_elems(&section.body);
+                    out.extend(&section.title);
+                    Self::find_inlines(&section.body, out);
                 }
                 MdElem::Paragraph(para) => {
-                    self.find_references_in_footnote_inlines(&para.body);
+                    out.extend(&para.body);
                 }
                 MdElem::Table(table) => {
                     for row in &table.rows {
                         for cell in row {
-                            self.find_references_in_footnote_inlines(cell);
+                            out.extend(cell);
                         }
                     }
                 }
                 MdElem::Inline(inline) => {
-                    self.find_references_in_footnote_inlines([inline]);
+                    out.push(inline);
                 }
                 MdElem::CodeBlock(_) | MdElem::FrontMatter(_) | MdElem::BlockHtml(_) | MdElem::ThematicBreak => {
                     // nothing
@@ -241,17 +230,25 @@ impl<'md> MdInlinesWriter<'md> {
         }
     }
 
-    fn find_references_in_footnote_inlines<I>(&mut self, text: I)
-    where
-        I: IntoIterator<Item = &'md Inline>,
-    {
-        for inline in text.into_iter() {
+    /// Adds a footnote, and searches its text to find any link references and additional footnotes.
+    /// Otherwise, by the time we see them it'll be too late to add them to their respective
+    /// collections.
+    fn add_footnote(&mut self, footnote: &'md Inline) {
+        // Use a heap-allocated stack instead of recursion, so that long footnote chains can't overflow the call stack.
+        let mut unvisited = vec![footnote];
+        while let Some(inline) = unvisited.pop() {
             match inline {
-                Inline::Footnote(footnote) => {
-                    self.add_footnote(footnote);
+                Inline::Footnote(label) => {
+                    if self.seen_footnotes.insert(label.as_str()) {
+                        self.pending_references.footnotes.insert(label);
+                        let start = unvisited.len();
+                        Self::find_inlines(self.ctx.get_footnote(label), &mut unvisited);
+                        // Reversed, so that they get popped in document order: the first link reference wins.
+                        unvisited[start..].reverse();
+                    }
                 }
                 Inline::Span(item) => {
-                    self.find_references_in_footnote_inlines(&item.children);
+                    unvisited.extend(item.children.iter().rev());
                 }
                 Inline::Link(Link::Standard(link)) => {
                     let link_label = match &link.link.reference {
@@ -316,7 +313,10 @@ impl<'md> MdInlinesWriter<'md> {
             let reference_to_add = match link_ref {
                 LinkReference::Inline => {
                     out.write_char('(');
-                    out.write_str(&link.url);
+                    // `[text]()` is fine as is, but with a title, the empty URL needs to be there, as `<>`.
+                    if !link.url.is_empty() || link.title.is_some() {
+                        self.write_url(out, &link.url);
+                    }
                     self.write_url_title(out, &link.title);
                     out.write_char(')');
                     None
@@ -390,6 +390,25 @@ impl<'md> MdInlinesWriter<'md> {
                 _ => out.write_char(ch),
             }
         }
+    }
+
+    /// Writes a link's URL, in angle brackets if it needs them (for example, if it contains spaces).
+    pub(crate) fn write_url<W>(&mut self, out: &mut Output<W>, url: &str)
+    where
+        W: SimpleWrite,
+    {
+        if !needs_angle_brackets(url) {
+            out.write_str(url);
+            return;
+        }
+        out.write_char('<');
+        for ch in url.chars() {
+            if matches!(ch, '<' | '>' | '\\') {
+                out.write_char('\\');
+            }
+            out.write_char(ch);
+        }
+        out.write_char('>');
     }
 
     pub(crate) fn write_url_title<W>(&mut self, out: &mut Output<W>, title: &Option<String>)
@@ -473,6 +492,21 @@ impl TitleQuote {
         }
         out.write_char(close);
     }
+}
+
+/// Whether the URL can't be a link destination on its own. See <https://spec.commonmark.org/0.31.2/#link-destination>.
+fn needs_angle_brackets(url: &str) -> bool {
+    let mut open_parens = 0;
+    for ch in url.chars() {
+        match ch {
+            '(' => open_parens += 1,
+            ')' if open_parens == 0 => return true,
+            ')' => open_parens -= 1,
+            _ if ch == ' ' || ch.is_ascii_control() => return true,
+            _ => {}
+        }
+    }
+    open_parens > 0 || url.is_empty() || url.starts_with('<')
 }
 
 #[cfg(test)]
@@ -652,6 +686,67 @@ mod tests {
         }
     }
 
+    mod link_url {
+        use super::*;
+
+        #[test]
+        fn no_brackets_needed() {
+            check_link_url("https://example.com/a_(b)?<c>", None, "https://example.com/a_(b)?<c>");
+        }
+
+        #[test]
+        fn spaces() {
+            check_link_url("my file.md", None, "<my file.md>");
+        }
+
+        #[test]
+        fn spaces_and_title() {
+            check_link_url("my file.md", Some("title"), r#"<my file.md> "title""#);
+        }
+
+        #[test]
+        fn unbalanced_parens() {
+            check_link_url("a(b", None, "<a(b>");
+            check_link_url("a)b(c", None, "<a)b(c>");
+        }
+
+        #[test]
+        fn starts_with_angle_bracket() {
+            check_link_url("<a>", None, r"<\<a\>>");
+        }
+
+        #[test]
+        fn spaces_and_backslashes() {
+            check_link_url(r"my files\", None, r"<my files\\>");
+        }
+
+        #[test]
+        fn empty() {
+            check_link_url("", None, "");
+        }
+
+        #[test]
+        fn empty_with_title() {
+            check_link_url("", Some("title"), r#"<> "title""#);
+        }
+
+        /// Also checks that parsing the Markdown gives the same link.
+        fn check_link_url(url: &str, title: Option<&str>, expected: &str) {
+            let title = title.map(str::to_string);
+            check_link("text", url, title.clone(), None, format!("[text]({expected})"));
+
+            let link = Inline::Link(Link::Standard(StandardLink {
+                display: vec![mdq_inline!("text")],
+                link: LinkDefinition {
+                    url: url.to_string(),
+                    title,
+                    reference: LinkReference::Inline,
+                },
+            }));
+            round_trip(&link, &link);
+        }
+    }
+
     mod img_alt {
         use super::*;
 
@@ -706,6 +801,44 @@ mod tests {
                 format!("![{expected}](https://www.example.com)")
             );
         }
+    }
+
+    #[test]
+    fn long_footnote_chain() {
+        let MdDoc { roots, ctx: _ } =
+            MdDoc::parse("[link][]\n\n[link]: https://example.com", &ParseOptions::gfm()).unwrap();
+        let ctx = MdContext::with_long_footnote_chain(roots);
+        let mut writer = MdInlinesWriter::new(
+            &ctx,
+            InlineElemOptions {
+                link_format: LinkTransform::Keep,
+                renumber_footnotes: false,
+            },
+            &[],
+        );
+        let start = Inline::Footnote("0".into());
+        writer.write_inline_element(&mut Output::without_text_wrapping(String::new()), &start);
+
+        assert_eq!(writer.count_pending_footnotes(), 20_001);
+        assert_eq!(writer.count_pending_links(), 1);
+    }
+
+    /// The links all have the same label, so only the first one gets added.
+    #[test]
+    fn footnote_links_in_document_order() {
+        let parse = |md: &str| MdDoc::parse(md, &ParseOptions::gfm()).unwrap().roots;
+        let mut body = parse("[link]\n\n[link]: /first");
+        body.extend(parse("[link]\n\n[link]: /second"));
+        let ctx = MdContext::empty()
+            .with("1", parse("**[^2] [link]**\n\n[^2]: body\n\n[link]: /third"))
+            .with("2", body);
+        let mut writer = MdInlinesWriter::new(&ctx, InlineElemOptions::default(), &[]);
+        let start = Inline::Footnote("1".into());
+        writer.write_inline_element(&mut Output::without_text_wrapping(String::new()), &start);
+
+        let links = writer.drain_pending_links();
+        let urls: Vec<_> = links.iter().map(|(_, link)| link.url).collect();
+        assert_eq!(urls, ["/first"]);
     }
 
     /// Not a pure unit test; semi-integ. Checks that writing an inline to markdown and then parsing

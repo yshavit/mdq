@@ -13,11 +13,11 @@ cli_args = ["P:"]
 output = '''
 Hello, world.
 
-   -----
+-----
 
 Paragraph within a block quote.
 
-   -----
+-----
 
 This paragraph has _inline_ **formatting**.
 '''
@@ -28,11 +28,11 @@ cli_args = ["P: *"]
 output = '''
 Hello, world.
 
-   -----
+-----
 
 Paragraph within a block quote.
 
-   -----
+-----
 
 This paragraph has _inline_ **formatting**.
 '''
