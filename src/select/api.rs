@@ -262,7 +262,7 @@ mod test {
         let link = MdElem::Inline(inlines![link["link text"]("https://example.com")].remove(0));
         let ctx = MdContext::with_long_footnote_chain(vec![link.clone()]);
         let start = MdElem::Inline(Inline::Footnote("0".into()));
-        let selector = SelectorAdapter::from(Selector::try_from("[]()").unwrap());
+        let selector = SelectorAdapter::try_from(Selector::try_from("[]()").unwrap()).unwrap();
         assert_eq!(selector.find_nodes(&ctx, vec![start]).unwrap(), vec![link]);
     }
 }
