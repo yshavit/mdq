@@ -503,7 +503,7 @@ impl<'md> MdWriterState<'_, 'md> {
                     }
                     out.without_wrapping(|out| {
                         out.write_str("]: ");
-                        out.write_str(link_def.url);
+                        self.inlines_writer.write_url(out, link_def.url);
                         self.inlines_writer.write_url_title(out, link_def.title);
                     });
                     newline(out);
