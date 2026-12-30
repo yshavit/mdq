@@ -1,0 +1,27 @@
+[given]
+md = '''
+- level 1
+  - level 2
+    - level 3
+'''
+
+[chained]
+needed = false
+
+[expect."normal nesting still parses"]
+cli_args = ["-"]
+output = '''- level 1
+
+  - level 2
+
+    - level 3
+'''
+
+[expect."nested deeper than the limit is refused, not a stack overflow"]
+cli_args = ["--max-nesting-depth", "5", "-"]
+expect_success = false
+output = ''
+output_err = '''Markdown parse error:
+the Markdown nests too deeply (depth 9, more than the limit of 5)
+
+'''

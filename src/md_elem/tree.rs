@@ -165,6 +165,17 @@ pub enum MdElem {
     BlockHtml(BlockHtml),
 }
 
+/// The default for [`ParseOptions::max_nesting_depth`].
+///
+/// Deeper than any hand-written Markdown ever nests, and shallow enough to leave room under the crash point on every
+/// stack mdq runs on. Before this limit existed, a deeply nested document aborted the process with `fatal runtime
+/// error: stack overflow` instead of reporting an error. Where that happens depends on the stack the caller gives the
+/// thread: about 40 nested blockquotes in a debug build on a 1 MiB thread (the crash point for the smallest stack
+/// measured), about 82 on a 2 MiB thread (a `cargo test` thread), about 308 in a release build on a 1 MiB thread and
+/// about 338 in a debug build on an 8 MiB main thread. Each blockquote adds one to the depth. 32 leaves at least 1.2x
+/// margin under the smallest of those; the 128–256 range considered in the issue would crash a `cargo test` thread.
+pub const DEFAULT_MAX_NESTING_DEPTH: usize = 32;
+
 /// Options for parsing Markdown.
 ///
 /// See: [`MdDoc::parse`].
@@ -177,6 +188,12 @@ pub struct ParseOptions {
     /// it or error out. If this field is set to `true`, mdq will ignore the unexpected state. Otherwise,
     /// [`MdDoc::parse`] will return an `Err` containing [`InvalidMd::UnknownMarkdown`].
     pub allow_unknown_markdown: bool,
+    /// The deepest the Markdown tree may nest (block quotes, lists, emphasis, and so on), counted in AST nodes: a
+    /// document nested deeper than this is rejected with [`InvalidMd::TooDeeplyNested`] instead of being walked,
+    /// because the recursive passes over a deeper tree can overflow the call stack and abort the process.
+    ///
+    /// Defaults to [`DEFAULT_MAX_NESTING_DEPTH`].
+    pub max_nesting_depth: usize,
 }
 
 impl Default for ParseOptions {
@@ -192,6 +209,7 @@ impl ParseOptions {
         Self {
             mdast_options: markdown::ParseOptions::gfm(),
             allow_unknown_markdown: true,
+            max_nesting_depth: DEFAULT_MAX_NESTING_DEPTH,
         }
     }
 }
@@ -199,11 +217,52 @@ impl ParseOptions {
 /// Parse some Markdown text.
 fn parse0(text: &str, options: &ParseOptions) -> Result<MdDoc, InvalidMd> {
     let ast = markdown::to_mdast(text, &options.mdast_options).map_err(|e| InvalidMd::ParseError(format!("{e}")))?;
+    if let Err(err) = check_nesting_depth(&ast, options.max_nesting_depth) {
+        // The default `Drop` for an `mdast::Node` recurses into its children, which overflows the stack on the very
+        // trees being refused here. Take the tree apart iteratively before returning the error.
+        drop_mdast_iteratively(ast);
+        return Err(err);
+    }
     let read_options = ReadOptions {
         validate_no_conflicting_links: false,
         allow_unknown_markdown: options.allow_unknown_markdown,
     };
     MdDoc::read(ast, &read_options, text)
+}
+
+/// Drop an `mdast::Node` tree without recursing: every node's children are moved onto a work stack and the node is
+/// then dropped as a leaf, so the depth of the tree does not become the depth of the call stack.
+fn drop_mdast_iteratively(root: mdast::Node) {
+    let mut work = vec![root];
+    while let Some(mut node) = work.pop() {
+        if let Some(children) = node.children_mut() {
+            work.append(children);
+        }
+    }
+}
+
+/// Reject an AST that nests deeper than `max_depth` nodes.
+///
+/// Iterative on purpose: a recursive walk would itself overflow the stack on the very documents this check exists to
+/// reject. The root counts as depth 1; a leaf (text, code, a horizontal rule) ends the count.
+fn check_nesting_depth(root: &mdast::Node, max_depth: usize) -> Result<(), InvalidMd> {
+    let mut stack: Vec<(&mdast::Node, usize)> = vec![(root, 1)];
+    let mut deepest = 0usize;
+    while let Some((node, depth)) = stack.pop() {
+        deepest = deepest.max(depth);
+        if let Some(children) = node.children() {
+            for child in children {
+                stack.push((child, depth + 1));
+            }
+        }
+    }
+    if deepest > max_depth {
+        return Err(InvalidMd::TooDeeplyNested {
+            depth: deepest,
+            max: max_depth,
+        });
+    }
+    Ok(())
 }
 
 #[derive(Default)]
@@ -259,6 +318,15 @@ pub enum InvalidMd {
     UnknownMarkdown(&'static str),
     /// Internal error. You shouldn't get this.
     ParseError(String),
+    /// The Markdown nests deeper than the configured limit ([`ParseOptions::max_nesting_depth`]).
+    ///
+    /// Walking a tree this deep would overflow the call stack, so it is refused rather than aborted on.
+    TooDeeplyNested {
+        /// How deep the tree goes (in AST nodes), at least `max + 1`.
+        depth: usize,
+        /// The limit that was exceeded.
+        max: usize,
+    },
 }
 
 impl std::error::Error for InvalidMd {}
@@ -332,6 +400,12 @@ impl Display for InvalidMd {
                 write!(f, "encountered when parsing markdown")?;
                 f.write_str("* Please consider reporting this at https://github.com/yshavit/mdq/issues\n")?;
                 write!(f, "{s}")
+            }
+            InvalidMd::TooDeeplyNested { depth, max } => {
+                write!(
+                    f,
+                    "the Markdown nests too deeply (depth {depth}, more than the limit of {max})"
+                )
             }
         }?;
         f.write_char('\n')
@@ -3840,6 +3914,101 @@ mod tests {
             let actual = MdElem::all_from_iter(linear.into_iter().map(Ok))?;
             assert_eq!(expect, actual);
             Ok(())
+        }
+    }
+
+    mod max_nesting_depth {
+        use super::*;
+
+        fn nested_blockquotes(depth: usize) -> String {
+            format!("{}text\n", "> ".repeat(depth))
+        }
+
+        #[test]
+        fn a_document_nested_to_the_limit_parses() {
+            // Depth is n blockquotes plus root, paragraph and text: n + 3. n = 29 gives exactly 32.
+            let md = nested_blockquotes(DEFAULT_MAX_NESTING_DEPTH - 3);
+            let doc = MdDoc::parse(&md, &ParseOptions::default()).unwrap();
+            assert_eq!(1, doc.roots.len());
+        }
+
+        #[test]
+        fn a_document_nested_past_the_limit_is_refused_not_aborted() {
+            // One past the limit: refused with its depth, never parsed.
+            let md = nested_blockquotes(DEFAULT_MAX_NESTING_DEPTH - 2);
+            let err = MdDoc::parse(&md, &ParseOptions::default()).unwrap_err();
+            assert_eq!(
+                InvalidMd::TooDeeplyNested {
+                    depth: DEFAULT_MAX_NESTING_DEPTH + 1,
+                    max: DEFAULT_MAX_NESTING_DEPTH,
+                },
+                err
+            );
+        }
+
+        #[test]
+        fn a_very_deep_document_is_refused_without_overflowing() {
+            // 20,000 nested blockquotes: before the limit, `MdDoc::parse` aborted the process with
+            // "fatal runtime error: stack overflow" on this input (the debug build's 8 MiB main thread dies at about
+            // 338 blockquotes). Parsing and dropping the AST both have to stay iterative.
+            let md = nested_blockquotes(20_000);
+            let err = MdDoc::parse(&md, &ParseOptions::default()).unwrap_err();
+            assert!(matches!(err, InvalidMd::TooDeeplyNested { .. }), "{err:?}");
+        }
+
+        #[test]
+        fn deeply_nested_lists_and_emphasis_are_refused_too() {
+            let mut lists = String::new();
+            for i in 1..=200 {
+                lists.push_str(&"  ".repeat(i - 1));
+                lists.push_str("- item\n");
+            }
+            assert!(matches!(
+                MdDoc::parse(&lists, &ParseOptions::default()),
+                Err(InvalidMd::TooDeeplyNested { .. })
+            ));
+
+            let mut emphasis = "*".repeat(200);
+            emphasis.push('x');
+            emphasis.push_str(&"*".repeat(200));
+            assert!(matches!(
+                MdDoc::parse(&emphasis, &ParseOptions::default()),
+                Err(InvalidMd::TooDeeplyNested { .. })
+            ));
+        }
+
+        #[test]
+        fn the_limit_is_configurable() {
+            let md = nested_blockquotes(10);
+            let five = ParseOptions {
+                max_nesting_depth: 5,
+                ..ParseOptions::default()
+            };
+            assert_eq!(
+                InvalidMd::TooDeeplyNested { depth: 13, max: 5 },
+                MdDoc::parse(&md, &five).unwrap_err()
+            );
+            let thirteen = ParseOptions {
+                max_nesting_depth: 13,
+                ..ParseOptions::default()
+            };
+            assert!(MdDoc::parse(&md, &thirteen).is_ok());
+        }
+
+        #[test]
+        fn the_error_says_the_depth_and_the_limit() {
+            let err = InvalidMd::TooDeeplyNested { depth: 70, max: 64 };
+            assert_eq!(
+                "the Markdown nests too deeply (depth 70, more than the limit of 64)\n",
+                err.to_string()
+            );
+        }
+
+        #[test]
+        fn normal_documents_stay_well_under_the_default() {
+            // What a hand-written README nests to: headings, lists with inline formatting, blockquotes, links.
+            let md = "# Title\n\n- item with **bold** and *emphasis*\n  - nested item with [link](https://example.com)\n> quote\n> > nested quote\n";
+            assert!(MdDoc::parse(md, &ParseOptions::default()).is_ok());
         }
     }
 
