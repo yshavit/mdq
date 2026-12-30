@@ -2,7 +2,7 @@ use crate::md_elem::elem::*;
 use crate::md_elem::MdContext;
 use crate::select::match_selector::make_select_result;
 use crate::select::string_matcher::StringMatcher;
-use crate::select::{CodeBlockMatcher, Select, TrySelector};
+use crate::select::{CodeBlockMatcher, Result, Select, SelectError, TrySelector};
 
 #[derive(Debug, PartialEq)]
 pub(crate) struct CodeBlockSelector {
@@ -10,12 +10,14 @@ pub(crate) struct CodeBlockSelector {
     contents_matcher: StringMatcher,
 }
 
-impl From<CodeBlockMatcher> for CodeBlockSelector {
-    fn from(value: CodeBlockMatcher) -> Self {
-        Self {
-            lang_matcher: value.language.into(),
-            contents_matcher: value.contents.into(),
-        }
+impl TryFrom<CodeBlockMatcher> for CodeBlockSelector {
+    type Error = SelectError;
+
+    fn try_from(value: CodeBlockMatcher) -> Result<Self> {
+        Ok(Self {
+            lang_matcher: StringMatcher::try_from(value.language).map_err(|e| e.to_select_error("code block"))?,
+            contents_matcher: StringMatcher::try_from(value.contents).map_err(|e| e.to_select_error("code block"))?,
+        })
     }
 }
 
@@ -66,10 +68,11 @@ mod test {
     fn both_match() {
         let code_block = new_code_block("main()", Some("rust"));
 
-        let result = CodeBlockSelector::from(CodeBlockMatcher {
+        let result = CodeBlockSelector::try_from(CodeBlockMatcher {
             language: MatchReplace::match_any(),
             contents: MatchReplace::match_any(),
         })
+        .unwrap()
         .try_select(&MdContext::default(), code_block.clone())
         .unwrap();
 
@@ -80,10 +83,11 @@ mod test {
     fn language_match_hits() {
         let code_block = new_code_block("main()", Some("rust"));
 
-        let result = CodeBlockSelector::from(CodeBlockMatcher {
+        let result = CodeBlockSelector::try_from(CodeBlockMatcher {
             language: MatchReplace::build(|b| b.match_regex("rust")),
             contents: MatchReplace::match_any(),
         })
+        .unwrap()
         .try_select(&MdContext::default(), code_block.clone())
         .unwrap();
 
@@ -94,10 +98,11 @@ mod test {
     fn language_match_misses() {
         let code_block = new_code_block("main", Some("rust"));
 
-        let result = CodeBlockSelector::from(CodeBlockMatcher {
+        let result = CodeBlockSelector::try_from(CodeBlockMatcher {
             language: MatchReplace::build(|b| b.match_regex("python")),
             contents: MatchReplace::match_any(),
         })
+        .unwrap()
         .try_select(&MdContext::default(), code_block.clone())
         .unwrap();
 
@@ -108,10 +113,11 @@ mod test {
     fn contents_match_hits() {
         let code_block = new_code_block("main()", Some("rust"));
 
-        let result = CodeBlockSelector::from(CodeBlockMatcher {
+        let result = CodeBlockSelector::try_from(CodeBlockMatcher {
             language: MatchReplace::match_any(),
             contents: MatchReplace::build(|b| b.match_regex("main")),
         })
+        .unwrap()
         .try_select(&MdContext::default(), code_block.clone())
         .unwrap();
 
@@ -122,10 +128,11 @@ mod test {
     fn contents_match_misses() {
         let code_block = new_code_block("main()", Some("rust"));
 
-        let result = CodeBlockSelector::from(CodeBlockMatcher {
+        let result = CodeBlockSelector::try_from(CodeBlockMatcher {
             language: MatchReplace::match_any(),
             contents: MatchReplace::build(|b| b.match_regex("println")),
         })
+        .unwrap()
         .try_select(&MdContext::default(), code_block.clone())
         .unwrap();
 
@@ -136,10 +143,11 @@ mod test {
     fn language_replacement_with_match() {
         let code_block = new_code_block("def main", Some("python"));
 
-        let result = CodeBlockSelector::from(CodeBlockMatcher {
+        let result = CodeBlockSelector::try_from(CodeBlockMatcher {
             language: MatchReplace::build(|b| b.match_regex("python").replacement("py")),
             contents: MatchReplace::match_any(),
         })
+        .unwrap()
         .try_select(&MdContext::default(), code_block)
         .unwrap();
 
@@ -153,10 +161,11 @@ mod test {
     fn language_replacement_with_miss() {
         let code_block = new_code_block("main()", Some("rust"));
 
-        let result = CodeBlockSelector::from(CodeBlockMatcher {
+        let result = CodeBlockSelector::try_from(CodeBlockMatcher {
             language: MatchReplace::build(|b| b.match_regex("python").replacement("py")),
             contents: MatchReplace::match_any(),
         })
+        .unwrap()
         .try_select(&MdContext::default(), code_block.clone())
         .unwrap();
 
@@ -167,10 +176,11 @@ mod test {
     fn contents_replacement_with_match() {
         let code_block = new_code_block("main()", Some("rust"));
 
-        let result = CodeBlockSelector::from(CodeBlockMatcher {
+        let result = CodeBlockSelector::try_from(CodeBlockMatcher {
             language: MatchReplace::match_any(),
             contents: MatchReplace::build(|b| b.match_regex("main").replacement("start")),
         })
+        .unwrap()
         .try_select(&MdContext::default(), code_block)
         .unwrap();
 
@@ -184,10 +194,11 @@ mod test {
     fn contents_replacement_with_miss() {
         let code_block = new_code_block("main()", Some("rust"));
 
-        let result = CodeBlockSelector::from(CodeBlockMatcher {
+        let result = CodeBlockSelector::try_from(CodeBlockMatcher {
             language: MatchReplace::match_any(),
             contents: MatchReplace::build(|b| b.match_regex("println").replacement("print")),
         })
+        .unwrap()
         .try_select(&MdContext::default(), code_block.clone())
         .unwrap();
 
@@ -198,10 +209,11 @@ mod test {
     fn both_replacement_with_match() {
         let code_block = new_code_block("def main:", Some("python"));
 
-        let result = CodeBlockSelector::from(CodeBlockMatcher {
+        let result = CodeBlockSelector::try_from(CodeBlockMatcher {
             language: MatchReplace::build(|b| b.match_regex("python").replacement("py")),
             contents: MatchReplace::build(|b| b.match_regex("def (\\w+):").replacement("$1()")),
         })
+        .unwrap()
         .try_select(&MdContext::default(), code_block)
         .unwrap();
 
@@ -215,10 +227,11 @@ mod test {
     fn code_language_is_explicitly_empty() {
         let code_block = new_code_block("text", Some(""));
 
-        let result = CodeBlockSelector::from(CodeBlockMatcher {
+        let result = CodeBlockSelector::try_from(CodeBlockMatcher {
             language: MatchReplace::match_any(),
             contents: MatchReplace::match_any(),
         })
+        .unwrap()
         .try_select(&MdContext::default(), code_block.clone())
         .unwrap();
 
@@ -229,10 +242,11 @@ mod test {
     fn no_language_code_but_match_includes_one() {
         let code_block = new_code_block("main()", None);
 
-        let result = CodeBlockSelector::from(CodeBlockMatcher {
+        let result = CodeBlockSelector::try_from(CodeBlockMatcher {
             language: MatchReplace::build(|b| b.match_regex("rust")),
             contents: MatchReplace::match_any(),
         })
+        .unwrap()
         .try_select(&MdContext::default(), code_block.clone())
         .unwrap();
 
@@ -243,10 +257,11 @@ mod test {
     fn no_language_code_and_match_doesnt_include_one() {
         let code_block = new_code_block("main()", None);
 
-        let result = CodeBlockSelector::from(CodeBlockMatcher {
+        let result = CodeBlockSelector::try_from(CodeBlockMatcher {
             language: MatchReplace::match_any(),
             contents: MatchReplace::match_any(),
         })
+        .unwrap()
         .try_select(&MdContext::default(), code_block.clone())
         .unwrap();
 
@@ -262,10 +277,11 @@ mod test {
             value: "x = 1".to_string(),
         };
 
-        let result = CodeBlockSelector::from(CodeBlockMatcher {
+        let result = CodeBlockSelector::try_from(CodeBlockMatcher {
             language: MatchReplace::match_any(),
             contents: MatchReplace::match_any(),
         })
+        .unwrap()
         .try_select(&MdContext::default(), math_block.clone())
         .unwrap();
 

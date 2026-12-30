@@ -2,7 +2,7 @@ use crate::md_elem::elem::*;
 use crate::md_elem::inline_regex_replace::{regex_replace_inlines, RegexReplaceError, Replaced};
 use crate::md_elem::*;
 use crate::select::{MatchReplace, Matcher, SelectError};
-use fancy_regex::Regex;
+use fancy_regex::{Regex, RegexBuilder};
 use std::borrow::Cow;
 
 #[derive(Debug)]
@@ -13,6 +13,7 @@ pub(crate) struct StringMatcher {
 
 #[derive(Clone, Debug)]
 pub(crate) enum StringMatchError {
+    RegexCompile(Box<fancy_regex::Error>),
     RegexError(Box<fancy_regex::Error>),
     ReplaceError(RegexReplaceError),
 }
@@ -26,6 +27,9 @@ pub(crate) enum StringMatch<'a> {
 impl StringMatchError {
     pub(crate) fn to_select_error(&self, selector_name: &str) -> SelectError {
         let message = match self {
+            StringMatchError::RegexCompile(err) => {
+                format!("regex compile error in {selector_name} selector: {err}")
+            }
             StringMatchError::RegexError(err) => format!("regex evaluation error in {selector_name} selector: {err}"),
             StringMatchError::ReplaceError(err) => {
                 format!("regex replacement error in {selector_name} selector: {err}")
@@ -211,7 +215,16 @@ impl StringMatcher {
         re
     }
 
-    fn re_from_text(text: String, case_sensitive: bool, anchor_start: bool, anchor_end: bool) -> Regex {
+    fn re_from_text(
+        text: String,
+        case_sensitive: bool,
+        anchor_start: bool,
+        anchor_end: bool,
+    ) -> std::result::Result<Regex, fancy_regex::Error> {
+        Self::re_builder_from_text(text, case_sensitive, anchor_start, anchor_end).build()
+    }
+
+    fn re_builder_from_text(text: String, case_sensitive: bool, anchor_start: bool, anchor_end: bool) -> RegexBuilder {
         let mut pattern = String::with_capacity(text.len() + 10); // +10 for modifiers, escapes, etc
         if !case_sensitive && !text.is_empty() {
             // (is_empty isn't necessary, just makes for a cleaner regex)
@@ -224,13 +237,14 @@ impl StringMatcher {
         if anchor_end {
             pattern.push('$');
         }
-
-        Regex::new(&pattern).expect("internal error")
+        RegexBuilder::new(&pattern)
     }
 }
 
-impl From<MatchReplace> for StringMatcher {
-    fn from(value: MatchReplace) -> Self {
+impl TryFrom<MatchReplace> for StringMatcher {
+    type Error = StringMatchError;
+
+    fn try_from(value: MatchReplace) -> std::result::Result<Self, Self::Error> {
         let MatchReplace { matcher, replacement } = value;
         let re = match matcher {
             Matcher::Text {
@@ -238,11 +252,12 @@ impl From<MatchReplace> for StringMatcher {
                 anchor_start,
                 text,
                 anchor_end,
-            } => Self::re_from_text(text, case_sensitive, anchor_start, anchor_end),
+            } => Self::re_from_text(text, case_sensitive, anchor_start, anchor_end)
+                .map_err(|err| StringMatchError::RegexCompile(Box::new(err)))?,
             Matcher::Regex(re) => Self::re_for_regex(re.re),
             Matcher::Any { .. } => Self::re_for_any(),
         };
-        Self { re, replacement }
+        Ok(Self { re, replacement })
     }
 }
 
@@ -253,13 +268,14 @@ mod test {
     use std::str::FromStr;
 
     /// PartialEq implementation for StringMatchError. This is only available in tests, so that we don't expose the
-    /// brittle handling of our `RegexError` variant.
+    /// brittle handling of our `fancy_regex::Error` variants.
     impl PartialEq for StringMatchError {
         fn eq(&self, other: &Self) -> bool {
             match (self, other) {
+                (StringMatchError::RegexCompile(_), StringMatchError::RegexCompile(_)) => true,
                 (StringMatchError::RegexError(_), StringMatchError::RegexError(_)) => {
                     // We can't compare fancy_regex::Error instances, so we'll consider them equal
-                    // if they're both RegexError variants. This is sufficient for our testing needs.
+                    // if they're both fancy_regex::Error variants. This is sufficient for our testing needs.
                     true
                 }
                 (StringMatchError::ReplaceError(left), StringMatchError::ReplaceError(right)) => left == right,
@@ -550,7 +566,7 @@ mod test {
             re: expect_re,
             replacement: None,
         };
-        let actual_string_matcher: StringMatcher = actual_matcher.into();
+        let actual_string_matcher: StringMatcher = actual_matcher.try_into().unwrap();
         assert_eq!(actual_string_matcher, expect);
         assert_eq!(actual_remaining, expect_remaining);
         expect
@@ -594,5 +610,45 @@ mod test {
         pub(crate) fn matches(&self, haystack: &str) -> Result<bool, StringMatchError> {
             Ok(self.match_replace_string(haystack.to_string())?.matched_any)
         }
+    }
+
+    #[test]
+    fn oversized_text_regex_size_limit_returns_err() {
+        for case_sensitive in [true, false] {
+            for anchor_start in [true, false] {
+                for anchor_end in [true, false] {
+                    let mut builder =
+                        StringMatcher::re_builder_from_text("a".repeat(4096), case_sensitive, anchor_start, anchor_end);
+                    builder.delegate_size_limit(256);
+                    let err = builder.build().expect_err("expected size limit error instead of panic");
+                    assert!(
+                        err.to_string().contains("error building NFA"),
+                        "unexpected error: {err}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn text_matcher_compile_error_propagates_to_select_error() {
+        let mut builder = StringMatcher::re_builder_from_text("a".repeat(4096), false, false, false);
+        builder.delegate_size_limit(256);
+        let err = builder.build().expect_err("expected size limit error");
+        let err = StringMatchError::RegexCompile(Box::new(err));
+
+        let select_err = err.to_select_error("paragraph");
+        assert!(
+            select_err.to_string().contains("paragraph selector"),
+            "unexpected select error: {select_err}"
+        );
+        assert!(
+            select_err.to_string().contains("error building NFA"),
+            "unexpected select error: {select_err}"
+        );
+        assert!(
+            select_err.to_string().contains("regex compile error"),
+            "unexpected select error: {select_err}"
+        );
     }
 }

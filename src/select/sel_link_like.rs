@@ -2,16 +2,20 @@ use crate::md_elem::elem::*;
 use crate::md_elem::MdContext;
 use crate::select::match_selector::make_select_result;
 use crate::select::string_matcher::StringMatcher;
-use crate::select::{LinklikeMatcher, Result, Select, TrySelector};
+use crate::select::{LinklikeMatcher, Result, Select, SelectError, TrySelector};
 
 #[derive(Debug, PartialEq)]
 pub(crate) struct LinkSelector {
     matchers: LinkMatchers,
 }
 
-impl From<LinklikeMatcher> for LinkSelector {
-    fn from(value: LinklikeMatcher) -> Self {
-        Self { matchers: value.into() }
+impl TryFrom<LinklikeMatcher> for LinkSelector {
+    type Error = SelectError;
+
+    fn try_from(value: LinklikeMatcher) -> Result<Self> {
+        Ok(Self {
+            matchers: LinkMatchers::try_from_with_name(value, "hyperlink")?,
+        })
     }
 }
 
@@ -87,9 +91,13 @@ pub(crate) struct ImageSelector {
     matchers: LinkMatchers,
 }
 
-impl From<LinklikeMatcher> for ImageSelector {
-    fn from(value: LinklikeMatcher) -> Self {
-        Self { matchers: value.into() }
+impl TryFrom<LinklikeMatcher> for ImageSelector {
+    type Error = SelectError;
+
+    fn try_from(value: LinklikeMatcher) -> Result<Self> {
+        Ok(Self {
+            matchers: LinkMatchers::try_from_with_name(value, "image")?,
+        })
     }
 }
 
@@ -132,12 +140,13 @@ pub(crate) struct LinkMatchers {
     pub(crate) url_matcher: StringMatcher,
 }
 
-impl From<LinklikeMatcher> for LinkMatchers {
-    fn from(value: LinklikeMatcher) -> Self {
-        Self {
-            display_matcher: value.display_matcher.into(),
-            url_matcher: value.url_matcher.into(),
-        }
+impl LinkMatchers {
+    fn try_from_with_name(value: LinklikeMatcher, selector_name: &str) -> Result<Self> {
+        Ok(Self {
+            display_matcher: StringMatcher::try_from(value.display_matcher)
+                .map_err(|e| e.to_select_error(selector_name))?,
+            url_matcher: StringMatcher::try_from(value.url_matcher).map_err(|e| e.to_select_error(selector_name))?,
+        })
     }
 }
 
@@ -164,7 +173,7 @@ mod test {
             },
         });
 
-        let link_selector = LinkSelector::from(link_matcher);
+        let link_selector = LinkSelector::try_from(link_matcher).unwrap();
 
         let result = link_selector.try_select(&MdContext::default(), link);
         unwrap!(result, Ok(Select::Hit(elems)));
@@ -193,7 +202,7 @@ mod test {
             },
         };
 
-        let image_selector = ImageSelector::from(image_matcher);
+        let image_selector = ImageSelector::try_from(image_matcher).unwrap();
 
         let result = image_selector.try_select(&MdContext::default(), image);
         unwrap!(result, Ok(Select::Hit(elems)));
@@ -218,7 +227,7 @@ mod test {
             },
         };
 
-        let image_selector = ImageSelector::from(image_matcher);
+        let image_selector = ImageSelector::try_from(image_matcher).unwrap();
 
         let result = image_selector.try_select(&MdContext::default(), original_image.clone());
         unwrap!(result, Ok(Select::Miss(elem)));
@@ -243,7 +252,7 @@ mod test {
             },
         });
 
-        let link_selector = LinkSelector::from(link_matcher);
+        let link_selector = LinkSelector::try_from(link_matcher).unwrap();
 
         let result = link_selector.try_select(&MdContext::default(), original_link.clone());
         unwrap!(result, Ok(Select::Miss(elem)));
@@ -268,7 +277,7 @@ mod test {
             },
         });
 
-        let link_selector = LinkSelector::from(link_matcher);
+        let link_selector = LinkSelector::try_from(link_matcher).unwrap();
 
         let result = link_selector.try_select(&MdContext::default(), link);
         unwrap!(result, Ok(Select::Hit(elems)));
@@ -295,7 +304,7 @@ mod test {
             },
         };
 
-        let image_selector = ImageSelector::from(image_matcher);
+        let image_selector = ImageSelector::try_from(image_matcher).unwrap();
 
         let result = image_selector.try_select(&MdContext::default(), image);
         unwrap!(result, Ok(Select::Hit(elems)));

@@ -2,7 +2,7 @@ use crate::md_elem::elem::{Table, TableCell, TableRow};
 use crate::md_elem::inline_regex_replace::Replaced;
 use crate::md_elem::*;
 use crate::select::string_matcher::StringMatcher;
-use crate::select::{Result, Select, TableMatcher, TrySelector};
+use crate::select::{Result, Select, SelectError, TableMatcher, TrySelector};
 
 #[derive(Debug, PartialEq)]
 pub(crate) struct TableSelector {
@@ -114,12 +114,14 @@ impl TableSelector {
     }
 }
 
-impl From<TableMatcher> for TableSelector {
-    fn from(value: TableMatcher) -> Self {
-        Self {
-            headers_matcher: value.headers.into(),
-            rows_matcher: value.rows.into(),
-        }
+impl TryFrom<TableMatcher> for TableSelector {
+    type Error = SelectError;
+
+    fn try_from(value: TableMatcher) -> Result<Self> {
+        Ok(Self {
+            headers_matcher: StringMatcher::try_from(value.headers).map_err(|e| e.to_select_error("table"))?,
+            rows_matcher: StringMatcher::try_from(value.rows).map_err(|e| e.to_select_error("table"))?,
+        })
     }
 }
 
@@ -311,10 +313,11 @@ mod tests {
                 vec![cell("data 2 a"), cell("data 2 b")],
             ],
         };
-        let selection = TableSelector::from(TableMatcher {
+        let selection = TableSelector::try_from(TableMatcher {
             headers: MatchReplace::build(|b| b.match_regex(" *header *").replacement("")),
             rows: MatchReplace::match_any(),
         })
+        .unwrap()
         .try_select(&MdContext::empty(), table)
         .unwrap();
 
@@ -343,10 +346,11 @@ mod tests {
                 vec![cell("data 2 a"), cell("old data")],
             ],
         };
-        let selection = TableSelector::from(TableMatcher {
+        let selection = TableSelector::try_from(TableMatcher {
             headers: MatchReplace::match_any(),
             rows: MatchReplace::build(|b| b.match_regex("old").replacement("new")),
         })
+        .unwrap()
         .try_select(&MdContext::empty(), table)
         .unwrap();
 
@@ -375,10 +379,11 @@ mod tests {
                 vec![cell("data 2 a"), cell("old data")],
             ],
         };
-        let selection = TableSelector::from(TableMatcher {
+        let selection = TableSelector::try_from(TableMatcher {
             headers: MatchReplace::build(|b| b.match_regex("header (.*)").replacement(">$1<")),
             rows: MatchReplace::build(|b| b.match_regex("old").replacement("new")),
         })
+        .unwrap()
         .try_select(&MdContext::empty(), table)
         .unwrap();
 
@@ -407,10 +412,11 @@ mod tests {
                 vec![cell("data 2 a"), cell("data 2 b")],
             ],
         };
-        let selection = TableSelector::from(TableMatcher {
+        let selection = TableSelector::try_from(TableMatcher {
             headers: MatchReplace::build(|b| b.match_regex("NOMATCH").replacement("replacement")),
             rows: MatchReplace::match_any(),
         })
+        .unwrap()
         .try_select(&MdContext::empty(), table.clone())
         .unwrap();
 
@@ -429,10 +435,11 @@ mod tests {
                 vec![cell("data 2 a"), cell("data 2 b")],
             ],
         };
-        let selection = TableSelector::from(TableMatcher {
+        let selection = TableSelector::try_from(TableMatcher {
             headers: MatchReplace::match_any(),
             rows: MatchReplace::build(|b| b.match_regex("NOMATCH").replacement("replacement")),
         })
+        .unwrap()
         .try_select(&MdContext::empty(), table.clone())
         .unwrap();
 

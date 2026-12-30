@@ -225,7 +225,7 @@ impl Selector {
     /// The result also includes an [`MdContext`] that you can use with [`MdWriter`](crate::output::MdWriter).
     pub fn find_nodes(self, doc: MdDoc) -> Result<(Vec<MdElem>, MdContext)> {
         let MdDoc { ctx, roots } = doc;
-        let result_elems = SelectorAdapter::from(self).find_nodes(&ctx, vec![MdElem::Doc(roots)])?;
+        let result_elems = SelectorAdapter::try_from(self)?.find_nodes(&ctx, vec![MdElem::Doc(roots)])?;
         Ok((result_elems, ctx))
     }
 }
@@ -243,5 +243,81 @@ impl TryFrom<&'_ String> for Selector {
 
     fn try_from(value: &'_ String) -> std::result::Result<Self, Self::Error> {
         Selector::try_from(value.as_str())
+    }
+}
+
+#[cfg(test)]
+mod test {
+    use super::*;
+    use crate::md_elem::elem::{Inline, Section, Text, TextVariant};
+    use crate::select::{MatchReplace, Matcher, SectionMatcher};
+
+    #[test]
+    fn oversized_text_matcher_fails_on_empty_doc() {
+        // Enough to exceed fancy-regex's default 10 MiB NFA limit when case-insensitive (`(?i)`).
+        let oversized = MatchReplace {
+            matcher: Matcher::Text {
+                case_sensitive: false,
+                anchor_start: false,
+                text: "a".repeat(2_000_000),
+                anchor_end: false,
+            },
+            replacement: None,
+        };
+        let selector = Selector::Section(SectionMatcher::new(oversized, None, None));
+
+        // Sanity check: against a doc WITH a section, this returns Err.
+        let doc_with_section = MdDoc {
+            ctx: MdContext::empty(),
+            roots: vec![MdElem::Section(Section {
+                depth: 1,
+                title: vec![Inline::Text(Text {
+                    variant: TextVariant::Plain,
+                    value: "hello".to_string(),
+                })],
+                body: vec![],
+            })],
+        };
+        assert!(selector.clone().find_nodes(doc_with_section).is_err());
+
+        let empty_doc = MdDoc {
+            ctx: MdContext::empty(),
+            roots: vec![],
+        };
+        let err = selector
+            .find_nodes(empty_doc)
+            .expect_err("expected oversized text matcher to fail even on an empty document");
+        assert!(err.to_string().contains("error building NFA"));
+    }
+
+    #[test]
+    fn oversized_text_matcher_fails_when_section_level_mismatches() {
+        let oversized = MatchReplace {
+            matcher: Matcher::Text {
+                case_sensitive: false,
+                anchor_start: false,
+                text: "a".repeat(2_000_000),
+                anchor_end: false,
+            },
+            replacement: None,
+        };
+        // Only matches h2+, while the document has an h1.
+        let selector = Selector::Section(SectionMatcher::new(oversized, Some(2), None));
+        let doc_with_h1 = MdDoc {
+            ctx: MdContext::empty(),
+            roots: vec![MdElem::Section(Section {
+                depth: 1,
+                title: vec![Inline::Text(Text {
+                    variant: TextVariant::Plain,
+                    value: "hello".to_string(),
+                })],
+                body: vec![],
+            })],
+        };
+
+        let err = selector
+            .find_nodes(doc_with_h1)
+            .expect_err("expected oversized text matcher to fail even when section level misses");
+        assert!(err.to_string().contains("error building NFA"));
     }
 }

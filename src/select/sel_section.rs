@@ -1,7 +1,7 @@
 use crate::md_elem::elem::*;
 use crate::md_elem::{MdContext, MdElem};
 use crate::select::string_matcher::StringMatcher;
-use crate::select::{SectionMatcher, SectionPart, Select, TrySelector};
+use crate::select::{SectionMatcher, SectionPart, Select, SelectError, TrySelector};
 
 #[derive(Debug, PartialEq)]
 pub(crate) struct SectionSelector {
@@ -11,14 +11,16 @@ pub(crate) struct SectionSelector {
     level_max: Option<u8>,
 }
 
-impl From<SectionMatcher> for SectionSelector {
-    fn from(value: SectionMatcher) -> Self {
-        Self {
+impl TryFrom<SectionMatcher> for SectionSelector {
+    type Error = SelectError;
+
+    fn try_from(value: SectionMatcher) -> crate::select::Result<Self> {
+        Ok(Self {
             part: value.part,
-            matcher: value.title.into(),
+            matcher: StringMatcher::try_from(value.title).map_err(|e| e.to_select_error("section"))?,
             level_min: value.level_min,
             level_max: value.level_max,
-        }
+        })
     }
 }
 
@@ -75,7 +77,7 @@ mod test {
             body: vec![],
         };
 
-        let section_selector = SectionSelector::from(section_matcher);
+        let section_selector = SectionSelector::try_from(section_matcher).unwrap();
         let replaced = section_selector.try_select(&MdContext::default(), section).unwrap();
 
         assert_eq!(
@@ -103,7 +105,7 @@ mod test {
             body: vec![],
         };
 
-        let section_selector = SectionSelector::from(section_matcher);
+        let section_selector = SectionSelector::try_from(section_matcher).unwrap();
         let replaced = section_selector.try_select(&MdContext::default(), section).unwrap();
 
         assert_eq!(
@@ -131,7 +133,7 @@ mod test {
             body: vec![],
         };
 
-        let section_selector = SectionSelector::from(section_matcher);
+        let section_selector = SectionSelector::try_from(section_matcher).unwrap();
         let replaced = section_selector.try_select(&MdContext::default(), section);
 
         assert_eq!(
@@ -157,7 +159,7 @@ mod test {
             body: vec![],
         };
 
-        let section_selector = SectionSelector::from(section_matcher);
+        let section_selector = SectionSelector::try_from(section_matcher).unwrap();
         let replaced = section_selector.try_select(&MdContext::default(), section).unwrap();
 
         assert_eq!(
@@ -185,7 +187,7 @@ mod test {
             body: vec![],
         };
 
-        let section_selector = SectionSelector::from(section_matcher);
+        let section_selector = SectionSelector::try_from(section_matcher).unwrap();
         let replaced = section_selector.try_select(&MdContext::default(), section).unwrap();
 
         assert_eq!(
@@ -214,7 +216,7 @@ mod test {
             body: vec![],
         };
 
-        let section_selector = SectionSelector::from(section_matcher);
+        let section_selector = SectionSelector::try_from(section_matcher).unwrap();
         let matched = section_selector.try_select(&MdContext::default(), section).unwrap();
 
         assert_eq!(
@@ -243,7 +245,7 @@ mod test {
             body: vec![],
         };
 
-        let section_selector = SectionSelector::from(section_matcher);
+        let section_selector = SectionSelector::try_from(section_matcher).unwrap();
         let matched = section_selector.try_select(&MdContext::default(), section).unwrap();
 
         assert_eq!(
@@ -272,7 +274,7 @@ mod test {
             body: vec![],
         };
 
-        let section_selector = SectionSelector::from(section_matcher);
+        let section_selector = SectionSelector::try_from(section_matcher).unwrap();
         let matched = section_selector.try_select(&MdContext::default(), section).unwrap();
 
         assert_eq!(
@@ -301,7 +303,7 @@ mod test {
             body: vec![],
         };
 
-        let section_selector = SectionSelector::from(section_matcher);
+        let section_selector = SectionSelector::try_from(section_matcher).unwrap();
         let matched = section_selector.try_select(&MdContext::default(), section).unwrap();
 
         assert_eq!(
@@ -330,7 +332,7 @@ mod test {
             body: vec![],
         };
 
-        let section_selector = SectionSelector::from(section_matcher);
+        let section_selector = SectionSelector::try_from(section_matcher).unwrap();
         let matched = section_selector.try_select(&MdContext::default(), section).unwrap();
 
         assert_eq!(
@@ -359,7 +361,7 @@ mod test {
             body: vec![],
         };
 
-        let section_selector = SectionSelector::from(section_matcher);
+        let section_selector = SectionSelector::try_from(section_matcher).unwrap();
         let matched = section_selector.try_select(&MdContext::default(), section).unwrap();
 
         assert_eq!(

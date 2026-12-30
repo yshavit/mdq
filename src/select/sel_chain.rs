@@ -1,16 +1,20 @@
 use crate::md_elem::{MdContext, MdElem};
-use crate::select::{Result, Select, Selector, SelectorAdapter, TrySelector};
+use crate::select::{Result, Select, SelectError, Selector, SelectorAdapter, TrySelector};
 
 #[derive(Debug)]
 pub(crate) struct ChainSelector {
     chain: Vec<SelectorAdapter>,
 }
 
-impl From<Vec<Selector>> for ChainSelector {
-    fn from(chain: Vec<Selector>) -> Self {
-        Self {
-            chain: chain.into_iter().map(|s| s.into()).collect(),
-        }
+impl TryFrom<Vec<Selector>> for ChainSelector {
+    type Error = SelectError;
+
+    fn try_from(chain: Vec<Selector>) -> Result<Self> {
+        let chain = chain
+            .into_iter()
+            .map(SelectorAdapter::try_from)
+            .collect::<Result<Vec<_>>>()?;
+        Ok(Self { chain })
     }
 }
 

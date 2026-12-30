@@ -70,16 +70,18 @@ macro_rules! adapters {
             )+
         }
 
-        impl From<Selector> for SelectorAdapter {
-            fn from(parsed: Selector) -> Self {
-                match parsed {
+        impl TryFrom<Selector> for SelectorAdapter {
+            type Error = SelectError;
+
+            fn try_from(parsed: Selector) -> Result<Self> {
+                Ok(match parsed {
                     $(
-                    Selector::$name(matcher) => Self::$name(matcher.into()),
+                    Selector::$name(matcher) => Self::$name(matcher.try_into()?),
                     )+
                     $(
-                    Selector::$inline(matcher) => Self::$inline(matcher.into()),
+                    Selector::$inline(matcher) => Self::$inline(matcher.try_into()?),
                     )+
-                }
+                })
             }
         }
 
@@ -260,7 +262,7 @@ mod test {
         let link = MdElem::Inline(inlines![link["link text"]("https://example.com")].remove(0));
         let ctx = MdContext::with_long_footnote_chain(vec![link.clone()]);
         let start = MdElem::Inline(Inline::Footnote("0".into()));
-        let selector = SelectorAdapter::from(Selector::try_from("[]()").unwrap());
+        let selector = SelectorAdapter::try_from(Selector::try_from("[]()").unwrap()).unwrap();
         assert_eq!(selector.find_nodes(&ctx, vec![start]).unwrap(), vec![link]);
     }
 }

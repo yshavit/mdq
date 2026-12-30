@@ -2,7 +2,7 @@ use crate::md_elem::elem::List;
 use crate::md_elem::{MdContext, MdElem};
 use crate::select::match_selector::make_select_result;
 use crate::select::string_matcher::StringMatcher;
-use crate::select::{ListItemMatcher, ListItemTask, Result, Select, TrySelector};
+use crate::select::{ListItemMatcher, ListItemTask, Result, Select, SelectError, TrySelector};
 
 #[derive(Debug, PartialEq)]
 pub(crate) struct ListItemSelector {
@@ -11,17 +11,19 @@ pub(crate) struct ListItemSelector {
     string_matcher: StringMatcher,
 }
 
-impl From<ListItemMatcher> for ListItemSelector {
-    fn from(value: ListItemMatcher) -> Self {
-        Self {
+impl TryFrom<ListItemMatcher> for ListItemSelector {
+    type Error = SelectError;
+
+    fn try_from(value: ListItemMatcher) -> Result<Self> {
+        Ok(Self {
             li_type: if value.ordered {
                 ListItemType::Ordered
             } else {
                 ListItemType::Unordered
             },
             checkbox: value.task,
-            string_matcher: value.matcher.into(),
-        }
+            string_matcher: StringMatcher::try_from(value.matcher).map_err(|e| e.to_select_error("list item"))?,
+        })
     }
 }
 
@@ -160,6 +162,6 @@ mod tests {
                 replacement: replacement.map(String::from),
             },
         };
-        ListItemSelector::from(matcher)
+        ListItemSelector::try_from(matcher).unwrap()
     }
 }
