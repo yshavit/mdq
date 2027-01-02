@@ -199,6 +199,7 @@ fn run_or_error(cli: &RunOptions, os: &mut impl OsFacade) -> Result<bool, Error>
     let options = ParseOptions::default();
     let options = ParseOptions {
         allow_unknown_markdown: cli.allow_unknown_markdown,
+        max_nesting_depth: cli.max_nesting_depth.unwrap_or(options.max_nesting_depth),
         ..options
     };
     let md_doc = md_elem::MdDoc::parse(&contents_str, &options).map_err(Error::MarkdownParse)?;

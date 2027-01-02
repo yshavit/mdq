@@ -160,6 +160,13 @@ create_options_structs! {
     // See: tree.rs > Lookups::unknown_markdown.
     clap(long, hide = true)
     pub allow_unknown_markdown: bool,
+
+    /// The maximum nesting depth of the Markdown tree (block quotes, lists, emphasis, ...), in AST nodes.
+    ///
+    /// A document nested deeper than this is rejected instead of being walked, because walking a deeper tree can
+    /// overflow the call stack. Defaults to mdq's built-in limit.
+    clap(long, value_name = "DEPTH", hide = true)
+    pub max_nesting_depth: Option<usize>,
     {
 
         /// Include breaks between elements in plain and markdown output mode.
@@ -204,6 +211,7 @@ impl Default for RunOptions {
             selectors: "".to_string(),
             quiet: false,
             allow_unknown_markdown: false,
+            max_nesting_depth: None,
             markdown_file_paths: vec![],
         }
     }
