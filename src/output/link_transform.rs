@@ -180,7 +180,7 @@ impl ReferenceAssigner {
 /// like emphasis, strong, etc.
 pub(crate) fn inlines_to_string<'md>(inline_writer: &mut MdInlinesWriter<'md>, inlines: &'md Vec<Inline>) -> String {
     let mut string_writer = Output::without_text_wrapping(String::with_capacity(32)); // guess at capacity
-    inline_writer.write_line(&mut string_writer, inlines);
+    inline_writer.write_link_text(&mut string_writer, inlines);
     string_writer
         .take_underlying()
         .expect("internal error while parsing collapsed- or shortcut-style link")

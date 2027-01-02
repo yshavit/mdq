@@ -23,7 +23,7 @@ output = '''
 | code              | `x\|y`                |
 | strong            | **a\|b**              |
 | link              | [a\|b](u\|v "t\|t")   |
-| already backslash | a \| b                |
+| already backslash | a \\\| b              |
 | html              | <span x="\|">h</span> |'''
 
 

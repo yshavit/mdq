@@ -1,4 +1,5 @@
 //! Output `md_elem`s to various formats.
+mod escape;
 mod find_numbered_links;
 mod fmt_md;
 mod fmt_md_inlines;
