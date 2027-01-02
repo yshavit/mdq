@@ -535,10 +535,11 @@ impl<'md> MdWriterState<'_, 'md> {
 ///
 /// A pipe which already follows an odd number of backslashes is escaped, so it's left alone.
 fn escape_pipes(cell: String) -> String {
-    if !cell.contains('|') {
+    let pipe_count = cell.bytes().filter(|&b| b == b'|').count();
+    if pipe_count == 0 {
         return cell;
     }
-    let mut result = String::with_capacity(cell.len() + 1);
+    let mut result = String::with_capacity(cell.len() + pipe_count);
     let mut escaped = false;
     for ch in cell.chars() {
         if ch == '|' && !escaped {
