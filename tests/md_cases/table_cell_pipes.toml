@@ -1,0 +1,42 @@
+[given]
+md = '''
+| syntax \| name    | example              |
+|-------------------|----------------------|
+| plain             | a \| b               |
+| code              | `x\|y`               |
+| strong            | **a\|b**             |
+| link              | [a\|b](u\|v "t\|t")  |
+| already backslash | a \\\| b             |
+| html              | <span x="\|">h</span> |
+'''
+
+[chained]
+needed = false
+
+
+[expect."pipes are escaped"]
+cli_args = ["--link-format", "inline", ""]
+output = '''
+| syntax \| name    | example               |
+|-------------------|-----------------------|
+| plain             | a \| b                |
+| code              | `x\|y`                |
+| strong            | **a\|b**              |
+| link              | [a\|b](u\|v "t\|t")   |
+| already backslash | a \| b                |
+| html              | <span x="\|">h</span> |'''
+
+
+[expect."pipes from a replacement are escaped"]
+cli_args = [":-: !s/example/ex|ample/ :-: plain"]
+output = '''
+| ex\|ample |
+|-----------|
+| a \| b    |'''
+
+
+[expect."json output holds the unescaped pipes"]
+cli_args = ["--output", "json", ":-: * :-: code"]
+output_json = true
+output = '''
+{"items":[{"table":{"alignments":["none","none"],"rows":[["syntax | name","example"],["code","`x|y`"]]}}]}'''
