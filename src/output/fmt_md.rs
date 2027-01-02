@@ -271,7 +271,7 @@ impl<'md> MdWriterState<'_, 'md> {
         for row in rows {
             let mut col_strs = Vec::with_capacity(row.len());
             for (idx, cell) in row.iter().enumerate() {
-                let col_str = self.line_to_string(cell);
+                let col_str = escape_pipes(self.line_to_string(cell));
                 // Extend the row_sizes if needed. This happens if we had fewer alignments than columns in any
                 // row. I'm not sure if that's possible, but it's easy to guard against.
                 while column_widths.len() <= idx {
@@ -535,6 +535,26 @@ impl<'md> MdWriterState<'_, 'md> {
         self.inlines_writer.write_line(&mut out, line);
         out.take_underlying().unwrap()
     }
+}
+
+/// Escapes each unescaped pipe in a table cell, so that it doesn't end the cell.
+///
+/// A pipe which already follows an odd number of backslashes is escaped, so it's left alone.
+fn escape_pipes(cell: String) -> String {
+    let pipe_count = cell.bytes().filter(|&b| b == b'|').count();
+    if pipe_count == 0 {
+        return cell;
+    }
+    let mut result = String::with_capacity(cell.len() + pipe_count);
+    let mut escaped = false;
+    for ch in cell.chars() {
+        if ch == '|' && !escaped {
+            result.push('\\');
+        }
+        escaped = ch == '\\' && !escaped;
+        result.push(ch);
+    }
+    result
 }
 
 enum DefinitionsToWrite {
