@@ -173,7 +173,7 @@ pub enum MdElem {
 /// thread: about 40 nested blockquotes in a debug build on a 1 MiB thread (the crash point for the smallest stack
 /// measured), about 82 on a 2 MiB thread (a `cargo test` thread), about 308 in a release build on a 1 MiB thread and
 /// about 338 in a debug build on an 8 MiB main thread. Each blockquote adds one to the depth. 32 leaves at least 1.2x
-/// margin under the smallest of those; the 128–256 range considered in the issue would crash a `cargo test` thread.
+/// margin under the smallest of those; a limit in the 128–256 range would crash a `cargo test` thread.
 pub const DEFAULT_MAX_NESTING_DEPTH: usize = 32;
 
 /// Options for parsing Markdown.
@@ -189,8 +189,7 @@ pub struct ParseOptions {
     /// [`MdDoc::parse`] will return an `Err` containing [`InvalidMd::UnknownMarkdown`].
     pub allow_unknown_markdown: bool,
     /// The deepest the Markdown tree may nest (block quotes, lists, emphasis, and so on), counted in AST nodes: a
-    /// document nested deeper than this is rejected with [`InvalidMd::TooDeeplyNested`] instead of being walked,
-    /// because the recursive passes over a deeper tree can overflow the call stack and abort the process.
+    /// document nested deeper than this is rejected with [`InvalidMd::TooDeeplyNested`].
     ///
     /// Defaults to [`DEFAULT_MAX_NESTING_DEPTH`].
     pub max_nesting_depth: usize,
