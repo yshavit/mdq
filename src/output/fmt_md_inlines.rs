@@ -1,6 +1,6 @@
 use crate::md_elem::elem::*;
 use crate::md_elem::*;
-use crate::output::escape::{escape_texts, InlinesPosition};
+use crate::output::escape::{escape_heading, escape_inlines, escape_link_text, escape_paragraph};
 use crate::output::footnote_transform::FootnoteTransformer;
 use crate::output::link_transform::{LinkLabel, LinkTransform, LinkTransformer};
 use crate::util::output::{Output, SimpleWrite};
@@ -73,6 +73,13 @@ impl<'md> LinkLike<'md> for &'md Image {
     }
 }
 
+/// Runs the function with an output that doesn't wrap text, and returns what it wrote.
+pub(crate) fn write_to_string(write: impl FnOnce(&mut Output<String>)) -> String {
+    let mut out = Output::without_text_wrapping(String::with_capacity(32)); // rough guess
+    write(&mut out);
+    out.take_underlying().unwrap()
+}
+
 impl<'md> MdInlinesWriter<'md> {
     pub(crate) fn new(ctx: &'md MdContext, options: InlineElemOptions, nodes: &'md [MdElem]) -> Self {
         let pending_refs_capacity = 8; // arbitrary guess
@@ -119,18 +126,58 @@ impl<'md> MdInlinesWriter<'md> {
         result
     }
 
-    pub(crate) fn write_line<I, W>(&mut self, out: &mut Output<W>, elems: I, position: InlinesPosition)
+    /// Writes inlines that are on lines of their own. See [`escape_paragraph`] for the `first_line_can_start_block`.
+    pub(crate) fn write_paragraph<I, W>(&mut self, out: &mut Output<W>, elems: I, first_line_can_start_block: bool)
     where
         I: IntoIterator<Item = &'md Inline> + Clone,
         W: SimpleWrite,
     {
-        let mut escaped_texts = escape_texts(elems.clone(), position).into_iter();
+        let escaped_texts = escape_paragraph(elems.clone(), first_line_can_start_block);
+        self.write_escaped(out, elems, escaped_texts);
+    }
+
+    /// Writes a heading's title, without the `#`s or the underline.
+    pub(crate) fn write_heading<I, W>(&mut self, out: &mut Output<W>, elems: I)
+    where
+        I: IntoIterator<Item = &'md Inline> + Clone,
+        W: SimpleWrite,
+    {
+        let escaped_texts = escape_heading(elems.clone());
+        self.write_escaped(out, elems, escaped_texts);
+    }
+
+    /// Writes inlines where no block can start, like in a table cell.
+    pub(crate) fn write_inlines<I, W>(&mut self, out: &mut Output<W>, elems: I)
+    where
+        I: IntoIterator<Item = &'md Inline> + Clone,
+        W: SimpleWrite,
+    {
+        let escaped_texts = escape_inlines(elems.clone());
+        self.write_escaped(out, elems, escaped_texts);
+    }
+
+    /// Writes what's between the square brackets of a link.
+    pub(crate) fn write_link_text<I, W>(&mut self, out: &mut Output<W>, elems: I)
+    where
+        I: IntoIterator<Item = &'md Inline> + Clone,
+        W: SimpleWrite,
+    {
+        let escaped_texts = escape_link_text(elems.clone());
+        self.write_escaped(out, elems, escaped_texts);
+    }
+
+    fn write_escaped<I, W>(&mut self, out: &mut Output<W>, elems: I, escaped_texts: Vec<String>)
+    where
+        I: IntoIterator<Item = &'md Inline>,
+        W: SimpleWrite,
+    {
+        let mut escaped_texts = escaped_texts.into_iter();
         for elem in elems {
             self.write_inline_element(out, elem, &mut escaped_texts);
         }
     }
 
-    /// Writes a single element. The `escaped_texts` are for each [`TextVariant::Plain`] in it, as per [`escape_texts`].
+    /// Writes a single element. The `escaped_texts` are for each [`TextVariant::Plain`] in it, as per [`escape_paragraph`].
     fn write_inline_element<W>(
         &mut self,
         out: &mut Output<W>,
@@ -280,7 +327,7 @@ impl<'md> MdInlinesWriter<'md> {
     /// ```
     ///
     /// The `contents` function is what writes e.g. `an inline link` above. It's a function because it may be a recursive
-    /// call into [write_line] (for links) or just simple text (for image alts).
+    /// call into [`Self::write_link_text`] (for links) or just simple text (for image alts).
     pub(crate) fn write_linklike<W, L>(&mut self, out: &mut Output<W>, link_like: L)
     where
         W: SimpleWrite,
@@ -304,7 +351,7 @@ impl<'md> MdInlinesWriter<'md> {
                     // So we may as well just do it once.
                     // This could be output a bit nicer: see #183.
                     let mut sub_out = Output::without_text_wrapping(String::with_capacity(64));
-                    self.write_line(&mut sub_out, *text, InlinesPosition::LinkText);
+                    self.write_link_text(&mut sub_out, *text);
                     let as_string = sub_out.take_underlying().unwrap();
                     self.write_link_descriptions(out, &as_string);
                 }
@@ -816,7 +863,7 @@ mod tests {
                     reference: LinkReference::Inline,
                 },
             });
-            writer.write_line(&mut output, [&link], InlinesPosition::Paragraph);
+            writer.write_paragraph(&mut output, [&link], true);
 
             assert_eq!(
                 output.take_underlying().unwrap(),
@@ -839,11 +886,7 @@ mod tests {
             &[],
         );
         let start = Inline::Footnote("0".into());
-        writer.write_line(
-            &mut Output::without_text_wrapping(String::new()),
-            [&start],
-            InlinesPosition::Paragraph,
-        );
+        writer.write_paragraph(&mut Output::without_text_wrapping(String::new()), [&start], true);
 
         assert_eq!(writer.count_pending_footnotes(), 20_001);
         assert_eq!(writer.count_pending_links(), 1);
@@ -860,11 +903,7 @@ mod tests {
             .with("2", body);
         let mut writer = MdInlinesWriter::new(&ctx, InlineElemOptions::default(), &[]);
         let start = Inline::Footnote("1".into());
-        writer.write_line(
-            &mut Output::without_text_wrapping(String::new()),
-            [&start],
-            InlinesPosition::Paragraph,
-        );
+        writer.write_paragraph(&mut Output::without_text_wrapping(String::new()), [&start], true);
 
         let links = writer.drain_pending_links();
         let urls: Vec<_> = links.iter().map(|(_, link)| link.url).collect();
@@ -884,7 +923,7 @@ mod tests {
             },
             &[], // don't need to care about the nodes here
         );
-        writer.write_line(&mut output, [orig], InlinesPosition::Paragraph);
+        writer.write_paragraph(&mut output, [orig], true);
         let md_str = output.take_underlying().unwrap();
 
         let options = ParseOptions::gfm();
@@ -924,7 +963,7 @@ mod tests {
             },
         }));
 
-        writer.write_line(&mut output, [&link], InlinesPosition::Paragraph);
+        writer.write_paragraph(&mut output, [&link], true);
 
         assert_eq!(output.take_underlying().unwrap(), expected.to_string());
     }

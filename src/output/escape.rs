@@ -11,49 +11,85 @@ use std::collections::HashSet;
 use std::ops::Range;
 use std::sync::LazyLock;
 
-/// Where inlines get written. This affects which characters are special.
-#[derive(Debug, Copy, Clone, PartialEq, Eq)]
-pub(crate) enum InlinesPosition {
-    /// On lines of their own, where something like `1. ` or `# ` would start a new block.
-    Paragraph,
-    /// Like [`Self::Paragraph`], but after a list item's `[x]`. The first line can't start a new block there.
-    ParagraphAfterCheckbox,
-    /// After the `#`s of a heading.
-    Heading,
-    TableCell,
-    /// Between the square brackets of a link.
-    LinkText,
+/// Escapes each [`TextVariant::Plain`] in inlines that are on lines of their own, where something like `1. ` or `# `
+/// would start a new block.
+///
+/// After a list item's `[x]`, the first line can't start a new block, but the others still can.
+///
+/// The results are in order, and don't include the texts within links, since those get written on their own (see
+/// [`escape_link_text`]). If there's nothing to escape at all, they're empty. The other functions here work the same way.
+pub(crate) fn escape_paragraph<'md>(
+    inlines: impl IntoIterator<Item = &'md Inline> + Clone,
+    first_line_can_start_block: bool,
+) -> Vec<String> {
+    let prefix = if first_line_can_start_block { "" } else { "[x] " };
+    escape_texts(prefix, inlines, |line| {
+        line.escape_inlines();
+        line.escape_block_starts();
+    })
 }
 
-/// Escapes each [`TextVariant::Plain`] in the inlines, in order. This doesn't include the ones within links, since those
-/// get written on their own (as [`InlinesPosition::LinkText`]).
-pub(crate) fn escape_texts<'md>(
-    inlines: impl IntoIterator<Item = &'md Inline>,
-    position: InlinesPosition,
-) -> Vec<String> {
-    let mut line = Line::default();
-    match position {
-        InlinesPosition::ParagraphAfterCheckbox => line.push("[x] ", Kind::Markup),
-        InlinesPosition::LinkText => line.push("[", Kind::Markup),
-        InlinesPosition::Paragraph | InlinesPosition::Heading | InlinesPosition::TableCell => {}
-    }
-    line.push_inlines(inlines);
-    if position == InlinesPosition::LinkText {
-        line.push(LINK_END, Kind::Markup);
-    }
-
-    line.escape_backslashes_and_brackets();
-    line.escape_code(position);
-    line.escape_spans();
-    match position {
+/// Like [`escape_paragraph`], but for a heading's title.
+pub(crate) fn escape_heading<'md>(inlines: impl IntoIterator<Item = &'md Inline> + Clone) -> Vec<String> {
+    escape_texts("", inlines, |line| {
+        line.escape_inlines();
         // ATX headings end at the first newline. A multiline one gets written as a paragraph with an underline.
-        InlinesPosition::Heading if !line.markdown.contains('\n') => line.escape_closing_hashes(),
-        InlinesPosition::Heading | InlinesPosition::Paragraph | InlinesPosition::ParagraphAfterCheckbox => {
-            line.escape_block_starts()
+        if line.markdown.contains('\n') {
+            line.escape_block_starts();
+        } else {
+            line.escape_closing_hashes();
         }
-        InlinesPosition::TableCell | InlinesPosition::LinkText => {}
+    })
+}
+
+/// Like [`escape_paragraph`], but for where no block can start, like in a table cell.
+pub(crate) fn escape_inlines<'md>(inlines: impl IntoIterator<Item = &'md Inline> + Clone) -> Vec<String> {
+    escape_texts("", inlines, Line::escape_inlines)
+}
+
+/// Like [`escape_paragraph`], but for between the square brackets of a link.
+pub(crate) fn escape_link_text<'md>(inlines: impl IntoIterator<Item = &'md Inline> + Clone) -> Vec<String> {
+    escape_texts("[", inlines, |line| {
+        line.push(LINK_END, Kind::Markup);
+        line.escape_backslashes_and_brackets();
+        line.escape_code_in_link();
+        line.escape_spans();
+    })
+}
+
+fn escape_texts<'md>(
+    prefix: &str,
+    inlines: impl IntoIterator<Item = &'md Inline> + Clone,
+    escape: impl FnOnce(&mut Line),
+) -> Vec<String> {
+    if !may_need_escapes(inlines.clone()) {
+        return Vec::new();
     }
+    let mut line = Line::default();
+    line.push(prefix, Kind::Markup);
+    line.push_inlines(inlines);
+    escape(&mut line);
     line.into_texts()
+}
+
+/// Whether any of the texts has a character that could need a backslash. Most don't, and then there's no need to look at
+/// how they'll be written.
+fn may_need_escapes<'md>(inlines: impl IntoIterator<Item = &'md Inline>) -> bool {
+    inlines.into_iter().any(|inline| match inline {
+        Inline::Text(Text {
+            variant: TextVariant::Plain,
+            value,
+        }) => {
+            let bytes = value.as_bytes();
+            bytes.iter().enumerate().any(|(idx, byte)| match byte {
+                // only for ordered lists
+                b'.' | b')' => idx == 0 || bytes[idx - 1].is_ascii_digit(),
+                _ => br"\`*_~<>&!]#+-=".contains(byte),
+            })
+        }
+        Inline::Span(span) => may_need_escapes(&span.children),
+        Inline::Text(_) | Inline::Link(_) | Inline::Image(_) | Inline::Footnote(_) => false,
+    })
 }
 
 /// What comes after a link's text. The URL doesn't matter here.
@@ -101,7 +137,7 @@ static ENTITY: LazyLock<Regex> =
 /// Something like `<br>`, `</a>`, `<a href="#">`, `<!-- a -->`, `<https://example.com>` or `<me@example.com>`. For tags
 /// with attributes, this doesn't check all of it, but it does rule out something like `List<String, Integer>`.
 static TAG: LazyLock<Regex> =
-    LazyLock::new(|| regex(r"^<(?:[!?]|/?[A-Za-z][A-Za-z0-9-]*(?:\s*/?>|\s+[A-Za-z_:])|[^\s<>]*[:@][^\s<>]*>)"));
+    LazyLock::new(|| regex(r"^<(?:[!?]|/?[A-Za-z][A-Za-z0-9-]*(?:\s*/?>|\s+[A-Za-z_:])|[^\s<>:@]*[:@][^\s<>]*>)"));
 
 fn regex(pattern: &str) -> Regex {
     Regex::new(pattern).expect("internal error")
@@ -175,7 +211,8 @@ impl Line {
                         let delimiter = code_delimiter(value);
                         self.push(&format!("{delimiter}{value}{delimiter}"), Kind::Markup);
                     }
-                    TextVariant::Math | TextVariant::InlineHtml => self.push(value, Kind::Markup),
+                    TextVariant::Math => self.push(&format!("${value}$"), Kind::Markup),
+                    TextVariant::InlineHtml => self.push(value, Kind::Markup),
                 },
                 Inline::Span(Span { variant, children }) => {
                     self.push(span_delimiter(*variant), Kind::SpanStart);
@@ -186,7 +223,7 @@ impl Line {
                     // The link's text gets escaped on its own, so from here, it's all just markup.
                     let mut display = Self::default();
                     display.push_inlines(&link.display);
-                    display.escape_code(InlinesPosition::LinkText);
+                    display.escape_code_in_link();
                     self.push("[", Kind::Markup);
                     self.push(&display.escaped(0..display.markdown.len()), Kind::Markup);
                     self.push(LINK_END, Kind::Markup);
@@ -236,6 +273,13 @@ impl Line {
         special.into_iter().for_each(|idx| self.escape(idx..idx + 1));
     }
 
+    /// Escapes everything that's special no matter where the line is.
+    fn escape_inlines(&mut self) {
+        self.escape_backslashes_and_brackets();
+        self.escape_code();
+        self.escape_spans();
+    }
+
     fn escape_backslashes_and_brackets(&mut self) {
         self.escape_each('\\', |me, idx| {
             me.markdown[idx + 1..].starts_with(|next: char| next.is_ascii_punctuation() || next == '\n')
@@ -259,20 +303,32 @@ impl Line {
         let Some(first_opening) = openings.find(|idx| self.kinds[*idx] == Kind::Text) else {
             return;
         };
+        let mut endings = Vec::new();
         let mut word_start = 0;
-        for word in self.markdown.clone().split_inclusive(char::is_whitespace) {
+        for word in self.markdown.split_inclusive(char::is_whitespace) {
             let word_end = word_start + word.len();
-            let ends_after_word = self.markdown[word_end..]
-                .trim_start()
-                .starts_with(['"', '\'', '(', ')']);
+            let last_parenthesis = word.rfind(')');
             for (idx, _) in word.match_indices("](") {
-                let is_url = ends_after_word || word[idx..].trim_end().len() == 2 || word[idx..].contains(')');
+                let is_url = last_parenthesis > Some(idx)
+                    || word[idx..].trim_end().len() == 2
+                    || ends_link(&self.markdown[word_end..])
+                    || self.is_bracketed_url(word_start + idx + 2);
                 if is_url && word_start + idx > first_opening {
-                    self.escape(word_start + idx..word_start + idx + 1);
+                    endings.push(word_start + idx);
                 }
             }
             word_start = word_end;
         }
+        endings.into_iter().for_each(|idx| self.escape(idx..idx + 1));
+    }
+
+    /// Whether there's something like `<a b>)` at the index, which is a URL even though it has a space.
+    fn is_bracketed_url(&self, idx: usize) -> bool {
+        let Some(url) = self.markdown[idx..].strip_prefix('<') else {
+            return false;
+        };
+        let end = url.find(['<', '>', '\n']);
+        !self.escapes[idx] && end.is_some_and(|end| url[end..].strip_prefix('>').is_some_and(ends_link))
     }
 
     /// Finds the sequences of a character, like `**`.
@@ -295,18 +351,22 @@ impl Line {
     ///
     /// That takes two runs of the same length. The second one can be escaped: backslashes don't mean anything within
     /// inline code. So if there's any such pair, we need to escape all of the backticks.
-    fn escape_code(&mut self, position: InlinesPosition) {
+    fn escape_code(&mut self) {
         let runs = self.runs('`');
         let mut lengths_after = HashSet::new();
         let has_code = runs.iter().rev().any(|run| {
             let has_counterpart = !lengths_after.insert(run.len());
             let touches_code = self.contains(run, Kind::Markup);
-            // In a link, the counterpart could also be after the link, where we can't see it.
-            self.contains(run, Kind::Text) && (has_counterpart || touches_code || position == InlinesPosition::LinkText)
+            self.contains(run, Kind::Text) && (has_counterpart || touches_code)
         });
         if has_code {
             runs.into_iter().for_each(|run| self.escape(run));
         }
+    }
+
+    /// Like [`Self::escape_code`], but the counterpart could also be after the link, where we can't see it.
+    fn escape_code_in_link(&mut self) {
+        self.runs('`').into_iter().for_each(|run| self.escape(run));
     }
 
     /// Escapes asterisks, underscores and tildes that would start or end a [`Span`].
@@ -316,7 +376,7 @@ impl Line {
         for ch in SPAN_CHARS {
             let mut delimiters = Vec::new();
             for run in self.runs(ch) {
-                if self.kinds[run.start] == Kind::Markup {
+                if self.kinds[run.clone()].iter().all(|kind| *kind == Kind::Markup) {
                     continue;
                 }
                 let is_start = self.contains(&run, Kind::SpanStart);
@@ -379,8 +439,9 @@ impl Line {
     }
 
     fn escape_block_starts(&mut self) {
+        let mut block_starts = Vec::new();
         let mut line_start = 0;
-        for line in self.markdown.clone().split_inclusive('\n') {
+        for line in self.markdown.split_inclusive('\n') {
             let regex = if line_start == 0 {
                 &BLOCK_START
             } else {
@@ -390,11 +451,18 @@ impl Line {
                 let rest = &line[found.end()..];
                 // Escaping just the first char of a code fence could still leave a delimiter for inline code.
                 let fence_len = rest.len() - rest.trim_start_matches(['`', '~']).len();
-                self.escape(line_start + found.end()..line_start + found.end() + max(fence_len, 1));
+                let start = line_start + found.end();
+                block_starts.push(start..start + max(fence_len, 1));
             }
             line_start += line.len();
         }
+        block_starts.into_iter().for_each(|range| self.escape(range));
     }
+}
+
+/// Whether a link could end here, if its URL is right before this: with a parenthesis, or with a title first.
+fn ends_link(after_url: &str) -> bool {
+    after_url.trim_start().starts_with(['"', '\'', '(', ')'])
 }
 
 /// Whether it's ASCII punctuation or one of the most common other kinds. The rest doesn't matter much: if we don't
@@ -406,7 +474,8 @@ fn is_punctuation(ch: char) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use crate::md_elem::{MdDoc, ParseOptions};
+    use crate::md_elem::elem::*;
+    use crate::md_elem::{MdContext, MdDoc, MdElem, ParseOptions};
     use crate::output::{InlineElemOptions, LinkTransform, MdWriter, MdWriterOptions};
 
     #[test]
@@ -423,6 +492,7 @@ mod tests {
             r"\<https://example.com> and \<me@example.com>",
             r"\&lt;, \&#60; and \&#x3c;",
             r"[not a link\](https://example.com) or [this\](</> 'title')",
+            r"[not a link\](<1 2>) or [this\](<1 2> 'title')",
             r"\![not an image](https://example.com)",
             r"[a link with \*text\*, \`text\` and \<text>](https://example.com)",
             r"\\_emphasis_, \\\*not emphasis\* and \\\",
@@ -489,6 +559,7 @@ mod tests {
             "a < b && b > c, <3, x <= y >= z, List<String, Integer> and <stdio.h>",
             "R&D, AT&T; and a && b;",
             "array[0][1], [text], [text] (more text) and [text](more text)",
+            "[text](<1 2> more text)",
             r"C:\Users\me, \d+ and \",
             "Wow! [link](https://example.com)",
             "[Fix]: this isn't a link",
@@ -505,6 +576,32 @@ mod tests {
         ] {
             check(md, md);
         }
+    }
+
+    #[test]
+    fn next_to_math() {
+        let mut options = ParseOptions::gfm();
+        options.mdast_options.constructs.math_text = true;
+        let md = r"\\$x$";
+        assert_eq!(write(&MdDoc::parse(md, &options).unwrap()), md);
+    }
+
+    #[test]
+    fn next_to_url_with_asterisk() {
+        let url = Inline::Link(Link::Autolink(Autolink {
+            url: "https://example.com/*".to_string(),
+            style: AutolinkStyle::Bare,
+        }));
+        let text = Inline::Text(Text {
+            variant: TextVariant::Plain,
+            value: "*text*".to_string(),
+        });
+        let body = vec![url, text];
+        let doc = MdDoc {
+            roots: vec![MdElem::Paragraph(Paragraph { body })],
+            ctx: MdContext::empty(),
+        };
+        assert_eq!(write(&doc), r"https://example.com/*\*text\*");
     }
 
     /// Everything that's special, next to everything else that's special.
@@ -539,6 +636,13 @@ mod tests {
     /// Writes the Markdown, and checks that parsing the result gives the same elements.
     fn check_round_trip(md: &str) -> String {
         let parse = |md: &str| MdDoc::parse(md, &ParseOptions::gfm()).unwrap();
+        let doc = parse(md);
+        let written = write(&doc);
+        assert_eq!(parse(&written).roots, doc.roots, "for {md:?}, written as {written:?}");
+        written
+    }
+
+    fn write(doc: &MdDoc) -> String {
         let options = MdWriterOptions {
             inline_options: InlineElemOptions {
                 link_format: LinkTransform::Keep,
@@ -546,10 +650,8 @@ mod tests {
             },
             ..MdWriterOptions::default()
         };
-        let MdDoc { ctx, roots } = parse(md);
         let mut written = String::new();
-        MdWriter::with_options(options).write(&ctx, &roots, &mut written);
-        assert_eq!(parse(&written).roots, roots, "for {md:?}, written as {written:?}");
+        MdWriter::with_options(options).write(&doc.ctx, &doc.roots, &mut written);
         written.trim_end_matches('\n').to_string()
     }
 }
